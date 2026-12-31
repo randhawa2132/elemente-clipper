@@ -193,6 +193,12 @@ def test_a_video_that_vanished_is_told_once_and_only_when_it_is_sure(world, cfg,
     fail.clear()
     assert look(0.1) == (10, 0) and look(0.4) == (13, 3)
     assert "3 videos vanished" in levels.faults(cfg, w.store, w.now)["gone"] and w.notices == []
+    growth.deleted_by_user(w.store)
+    assert look(0.4) == (0, 0) and "gone" not in levels.faults(cfg, w.store, w.now), "the user said: I deleted them"
+    put(w.store, 14, w.now - 3 * HOUR, None)        # one must be there, else it is no answer
+    assert look(1) == (0, 0)
+    away.add("video000013")
+    assert look(3) == (0, 0) and look(0.4) == (1, 1), "the next one is told again"
     away.clear()
     assert look(6) [1] == 0, "back again"
 

@@ -195,6 +195,10 @@ HTML = r"""
 <a class="cp-back" href="#settings">All settings</a>
 <section class="csec" id="s-accounts" data-sec="accounts" aria-labelledby="h-accounts"><header class="cs-h"><h2 id="h-accounts">Accounts</h2><p class="cs-d">Where clips go and how many a day<span class="cs-live" id="ac-sum"></span></p></header><div class="cbody">
  <div id="ac-list" style="display:flex;flex-direction:column;gap:12px"></div>
+ <details class="tr-card" id="ac-back" hidden><summary>Finish a Google sign-in</summary><form id="ac-back-f" style="display:flex;flex-direction:column;gap:10px" autocomplete="off">
+  <div class="help">After you allow it, the Google tab says that it cannot reach the page. That is normal. Copy the whole address of that tab and paste it here within 10 minutes.</div>
+  <div class="fld"><label for="ac-back-in">Address of the Google tab</label><div class="csave"><input type="text" inputmode="url" id="ac-back-in" class="cp-in" style="flex:1;min-width:200px" placeholder="http://127.0.0.1:8765/oauth/..." autocapitalize="off" spellcheck="false"><button class="cbtn" type="submit">Finish sign-in</button></div></div>
+  <div class="cmsg" id="ac-back-msg" role="status"></div></form></details>
  <details class="tr-card" id="ac-yt"><summary>Add a YouTube channel</summary><div id="ac-yt-body" style="display:flex;flex-direction:column;gap:10px"></div></details>
  <details class="tr-card" id="ac-ig"><summary>Add Instagram accounts</summary><div id="ac-ig-body" style="display:flex;flex-direction:column;gap:10px"></div></details>
 </div></section>
@@ -460,12 +464,15 @@ HTML = r"""
   <div class="csave" id="ph-off"><button class="cbtn" id="ph-on" type="button">Turn on messages</button></div>
   <div id="ph-box" hidden style="display:flex;flex-direction:column;gap:12px">
    <ol class="ac-guide" style="margin:0"><li>Install the free app <b>ntfy</b> from the App Store or Google Play.</li>
-    <li>In the app press +, choose “Use another server” and enter the server address below.</li>
-    <li>Enter the topic below and press Subscribe. Then press “Send a test” here.</li></ol>
+    <li id="ph-tap" hidden>Tap <a id="ph-open" href="#settings/help">Add Clipper in ntfy</a>. The app opens and subscribes by itself.</li>
+    <li class="ph-hand">In the app press +, choose “Use another server” and enter the server address below.</li>
+    <li class="ph-hand">Enter the topic below and press Subscribe.</li>
+    <li>Press “Send a test” here.</li></ol>
+   <div class="help ph-hand">On an Android phone it is easier: open this page there, and one tap does steps 2 and 3.</div>
    <div class="fld"><label for="ph-url">Server address</label><div class="csave"><input type="url" id="ph-url" class="cp-in" style="flex:1;min-width:200px" autocapitalize="off" spellcheck="false"><button class="cbtn sec" type="button" data-ph="url">Copy address</button><button class="cbtn sec" id="ph-save" type="button" hidden>Save address</button></div></div>
    <div class="fld"><label for="ph-topic">Topic</label><div class="csave"><input type="text" id="ph-topic" class="cp-in" style="flex:1;min-width:200px" readonly><button class="cbtn sec" type="button" data-ph="topic">Copy topic</button></div><div class="help">Keep it to yourself: whoever knows it can read these messages.</div></div>
    <div class="fld"><label for="ph-from">Your night</label><div class="csave"><input type="time" id="ph-from" class="cp-in"><span>to</span><input type="time" id="ph-to" class="cp-in" aria-label="End of your night"></div><div class="help">In these hours only big moments and problems reach you.</div></div>
-   <div class="help">This works while your phone is at home in the same network. Outside only if you made your ntfy server reachable from there.</div>
+   <div class="help">Your own server reaches the phone only at home in the same network, and an iPhone often late. To get messages at once and everywhere, enter https://ntfy.sh as the server address here and in the app. They then pass through that public server.</div>
    <div class="csave"><button class="cbtn" id="ph-test" type="button">Send a test</button><button class="cbtn sec" id="ph-stop" type="button">Turn off messages</button></div></div>
   <div class="cmsg" id="ph-msg" role="status"></div></div>
  <div class="sub"><h3>Something is wrong</h3><div class="help">The report holds the state of Clipper and its last messages, without passwords and keys. Send it to whoever helps you.</div>
@@ -627,25 +634,28 @@ function rowHtml(s){
  <td class="x" data-l="Busy chat"><input type="number" class="sm" min="1" max="1000" value="${s.min_messages??""}" placeholder="Automatic" aria-label="Chat messages in 5 seconds that count as busy"></td>
  <td data-l=""><button class="cbtn" data-a="save" disabled>Save</button> <button class="cbtn dng" data-a="del">Remove</button></td></tr>`}
 function renderStreams(){
- const f=($("#st-filter").value||"").toLowerCase().trim();
- const act=document.activeElement;if(act&&act.closest&&act.closest("#st-body"))return;
- const dirty=new Set([...document.querySelectorAll("#st-body tr.dirty")].map(r=>r.dataset.key));
- if(dirty.size&&!window.__force)return;
+ const f=($("#st-filter").value||"").toLowerCase().trim(),B=$("#st-body"),act=document.activeElement,at=act?.closest?.("#st-body tr"),old=new Map([...B.rows].map(r=>[r.dataset.key,r])),T=document.createElement("tbody");
  const rows=streams.filter(s=>!f||(s.name+" "+s.url+" "+s.key).toLowerCase().includes(f));
- $("#st-body").innerHTML=rows.map(rowHtml).join("")||`<tr><td colspan="11" class="help">${f?"No streamer matches.":"No streamers yet. Add the first one above."}</td></tr>`;
+ // a row with changes that are not saved keeps its fields; all the rest shows at once what the server says
+ const want=rows.map(s=>{const o=old.get(s.key),h=rowHtml(s);if(o&&o.h===h)return o;T.innerHTML=h;const n=T.rows[0];n.h=h;
+  if(!o||!o.classList.contains("dirty")&&!(o===at&&act.matches("select,[type=text],[type=number]")))return n;
+  for(const q of ["[data-l=Watch]","[data-l=Now]",".sc-why"])o.querySelector(q).replaceWith(n.querySelector(q));o.classList.toggle("off",!s.enabled);o.h=h;return o});
+ if(!want.length){T.innerHTML=`<tr><td colspan="11" class="help">${f?"No streamer matches.":"No streamers yet. Add the first one above."}</td></tr>`;want.push(T.rows[0])}
+ for(const r of old.values())if(!want.includes(r))r.remove();
+ want.forEach((r,i)=>{if(B.rows[i]!==r)B.insertBefore(r,B.rows[i]||null)});
+ if(at&&!B.contains(act)){const r=want.find(r=>r.dataset.key===at.dataset.key);if(r)(act.dataset.a&&r.querySelector(`[data-a=${act.dataset.a}]:enabled`)||r.querySelector(".se")).focus({preventScroll:true})}
  const on=streams.filter(s=>s.enabled).length,live=streams.filter(s=>s.live===true).length;
  $("#st-sum").textContent=`${on} of ${streams.length} watched${watcher.running?`, ${live} live now`:""}`}
-function gotStreams(d,force=true){streams=d.streams;watcher=d.watcher||watcher;renderScout(d.scout);window.__force=force;renderStreams();window.__force=false}
+function gotStreams(d){streams=d.streams;watcher=d.watcher||watcher;renderScout(d.scout);renderStreams()}
 function renderScout(c){if(!c)return;$("#sc-on").checked=c.auto;
  $("#sc-help").textContent=`${c.on} of ${c.max} places are taken. `+(!c.auto?"Off: only you change the list. Clipper still listens once to a streamer you add, to find out the language.":!c.ready?"Clipper needs a YouTube key to look for streamers. Save one under Settings, Trends.":`Clipper looks once a day and fills free places. After the first selection it makes at most 2 changes a week. Streamers you added are never deleted. Starred ones are never touched.`);
  const line=(b,t)=>`<div class="conn-row"><b>${esc(b)}</b><span>${esc(t)}</span></div>`,verb={added:"Added",removed:"Removed",off:"Switched off"};
  $("#sc-log").hidden=!c.log.length;$("#sc-rows").innerHTML=c.log.map(x=>line(x.name,`${verb[x.kind]} on ${new Date(x.at*1000).toLocaleDateString([],{day:"numeric",month:"short"})}. ${x.why}`)).join("");
  $("#sc-no").hidden=!c.no.length;$("#sc-nos").innerHTML=c.no.map(x=>line(x.name,x.why)).join("")}
 $("#sc-on").onchange=async e=>{const on=e.target.checked;try{await post("/api/settings",{settings:{scout:{enabled:on}}});toast(on?"Clipper chooses streamers":"Only you change the list");gotStreams(await j("/api/streams"))}catch(err){e.target.checked=!on;toast(err.message,true)}};
-async function loadStreams(quiet){const d=await j("/api/streams");streams=d.streams;watcher=d.watcher||watcher;
- renderScout(d.scout);renderStreams()}
+async function loadStreams(quiet){gotStreams(await j("/api/streams"))}
 $("#st-all").onclick=e=>{const on=$("#st-tbl").classList.toggle("all");e.target.textContent=on?"Show less":"Show links, languages and stars";e.target.setAttribute("aria-pressed",on)};
-$("#st-filter").addEventListener("input",()=>{window.__force=true;renderStreams();window.__force=false});
+$("#st-filter").addEventListener("input",renderStreams);
 function langPick(selId,inId){const s=$(selId),i=$(inId);s.onchange=()=>{i.hidden=s.value!=="other";if(!i.hidden)i.focus()}}
 langPick("#sa-lang","#sa-lang2");langPick("#v-lang","#v-lang2");
 const langVal=(selId,inId)=>{const v=val(selId);return v==="other"?val(inId).trim().toLowerCase():v};
@@ -661,17 +671,21 @@ $("#sa-found").onclick=async e=>{const b=e.target.closest("[data-found]");if(!b)
 // a streamer that is not watched any more: the clips that wait would still go out
 async function askWaiting(key,{left:n,left_part}){if(!n||!confirm(`${n===1?"1 clip of this streamer still waits":n+" clips of this streamer still wait"} and can go out. Also reject ${n===1?"it":"them"}?${left_part?" The next part of a story goes as well, so that story stays without an end.":""}`))return;
  toast((await post("/api/streams",{action:"reject_waiting",key})).message)}
-$("#st-body").addEventListener("input",e=>{const tr=e.target.closest("tr");if(!tr)return;tr.classList.add("dirty");tr.querySelector("[data-a=save]").disabled=false});
+// on or off goes to the server alone and at once; the row changes when the server has answered
+async function watch(tr,on){const key=tr.dataset.key,sw=tr.querySelector(".se");sw.checked=on;sw.disabled=true;
+ try{const r=await post("/api/streams",{action:"update",key,changes:{enabled:on}});tr.h="";toast(r.message);gotStreams(r);await askWaiting(key,r)}
+ catch(err){toast(err.message,true);sw.checked=!on;sw.disabled=false}}
+$("#st-body").addEventListener("input",e=>{const tr=e.target.closest("tr");if(!tr||e.target.matches(".se"))return;tr.classList.add("dirty");tr.querySelector("[data-a=save]").disabled=false});
 $("#st-body").addEventListener("change",e=>{if(e.target.classList.contains("sl")&&e.target.value==="__other"){const c=prompt("Language code (for example es):","");const v=(c||"").trim().toLowerCase();
   if(/^[a-z]{2,3}$/.test(v)){e.target.insertAdjacentHTML("afterbegin",`<option value="${esc(v)}">${esc(v)}</option>`);e.target.value=v}else{e.target.value="en"}}
- const tr=e.target.closest("tr");if(tr){tr.classList.add("dirty");const b=tr.querySelector("[data-a=save]");b.disabled=false;if(e.target.classList.contains("se"))b.click()}});   // the switch works at once
+ const tr=e.target.closest("tr");if(!tr)return;if(e.target.matches(".se"))return watch(tr,e.target.checked);tr.classList.add("dirty");tr.querySelector("[data-a=save]").disabled=false});
 $("#st-body").addEventListener("click",async e=>{const b=e.target.closest("button[data-a]");if(!b)return;const tr=b.closest("tr"),key=tr.dataset.key,s=streams.find(x=>x.key===key);
- if(b.dataset.a==="on"){b.disabled=true;try{const r=await post("/api/streams",{action:"update",key,changes:{enabled:true}});toast(r.message);gotStreams(r)}catch(err){toast(err.message,true);b.disabled=false}return}
+ if(b.dataset.a==="on"){b.disabled=true;await watch(tr,true);b.disabled=false;return}
  if(b.dataset.a==="del"){if(!confirm(`Remove ${s?(s.name||s.url):key} from the list? Its recording stops (a clip already being cut still finishes).`))return;
   try{const r=await post("/api/streams",{action:"delete",key});toast(r.message);gotStreams(r);await askWaiting(key,r)}catch(err){toast(err.message,true)}return}
  b.disabled=true;
- try{const r=await post("/api/streams",{action:"update",key,changes:{name:tr.querySelector(".sn").value,lang:tr.querySelector(".sl").value,niche:tr.querySelector(".sx").value,star:tr.querySelector(".ss").checked,min_messages:tr.querySelector(".sm").value===""?null:Number(tr.querySelector(".sm").value),enabled:tr.querySelector(".se").checked}});
-  toast(r.message);tr.classList.remove("dirty");gotStreams(r,false);if(s.enabled)await askWaiting(key,r)}catch(err){toast(err.message,true);b.disabled=false;tr.querySelector(".se").checked=s.enabled}});
+ try{const r=await post("/api/streams",{action:"update",key,changes:{name:tr.querySelector(".sn").value,lang:tr.querySelector(".sl").value,niche:tr.querySelector(".sx").value,star:tr.querySelector(".ss").checked,min_messages:tr.querySelector(".sm").value===""?null:Number(tr.querySelector(".sm").value)}});
+  toast(r.message);tr.classList.remove("dirty");tr.h="";gotStreams(r)}catch(err){toast(err.message,true);b.disabled=false}});
 
 // ---------- past streams (VOD)
 const DONE=["done","finished","complete","completed","failed","error","cancelled","canceled"];
@@ -1095,6 +1109,14 @@ function buildSettings(a){
   finally{save.disabled=false}};
  return root}
 
+// Google sends the browser back to 127.0.0.1: from another device that page is not there, so its address is brought here by hand
+const HERE=/^(localhost$|127\.|\[::1\])/.test(location.hostname);
+$("#ac-back").hidden=HERE;
+window.googleSignIn=id=>{const u="/oauth/google/start?account="+encodeURIComponent(id);if(HERE){location.href=u;return}
+ window.open(u,"_blank","noopener");location.hash="#settings/accounts";$("#ac-back").open=true;msg("#ac-back-msg","");setTimeout(()=>{$("#ac-back").scrollIntoView({behavior:"smooth",block:"center"});$("#ac-back-in").focus({preventScroll:true})},60)};
+$("#ac-back-f").onsubmit=e=>{e.preventDefault();let u=null;try{u=new URL(val("#ac-back-in").trim())}catch(x){}
+ if(!u||u.pathname!=="/oauth/google/callback"){msg("#ac-back-msg","This is not the right address. It begins with http://127.0.0.1 and stands in the Google tab.","bad");return}
+ location.href=u.pathname+u.search};
 // ---- one card (head part is rebuilt on every refresh; the settings part is built once and kept so edits survive)
 function renderHead(a,head){
  head.replaceChildren();
@@ -1111,7 +1133,7 @@ function renderHead(a,head){
  const row=el("div",{class:"ac-row"}),seg=el("div",{class:"seg",role:"group","aria-label":"Posting mode"});
  for(const [m,t] of [["manual","Manual"],["auto","Auto"]]){const b=el("button",{type:"button",text:t});if(a.mode===m)b.className="on";
   b.onclick=async()=>{if(a.mode===m)return;seg.querySelectorAll("button").forEach(x=>x.disabled=true);
-   try{const r=await post("/api/accounts/"+encodeURIComponent(a.id),{mode:m});const i=AC.accounts.findIndex(x=>x.id===a.id);if(i>=0)AC.accounts[i]=r.account;toast(a.name+": "+(m==="auto"?"Auto on":"Manual only"));renderAccounts()}
+   try{const r=await post("/api/accounts/"+encodeURIComponent(a.id),{mode:m});const i=AC.accounts.findIndex(x=>x.id===a.id);if(i>=0)AC.accounts[i]=r.account;toast(m==="auto"?`${a.name} now posts by itself. ${paceWhy(r.account.pace)}`:a.name+" is on Manual");renderAccounts()}
    catch(e){toast(e.message,true);renderAccounts()}};seg.append(b)}
  row.append(seg,el("span",{text:paceSum(a.pace)}));
  if(a.platform==="youtube"&&a.state==="connected"&&!a.remote_id)row.append(el("span",{class:"help",text:"Posting works. Press “Sign in again” once, and Clipper can also show the channel name and look whether an upload arrived."}));
@@ -1127,7 +1149,7 @@ function renderHead(a,head){
   catch(e){acMsg[a.id]={text:e.message,cls:"bad"};loadAccounts().catch(()=>{});msg(msgEl,e.message,"bad")}finally{test.disabled=false}};
  const rc=el("button",{class:"cbtn"+(a.state==="connected"?" sec":""),type:"button",text:"Sign in again"});
  rc.onclick=()=>{if(a.platform==="youtube"){if(!(AC.google||{}).client_secret){toast("Add the Google file first, under Add a YouTube channel.",true);$("#ac-yt").open=true;$("#ac-yt").scrollIntoView({behavior:"smooth",block:"center"});return}
-   location.href="/oauth/google/start?account="+encodeURIComponent(a.id)}
+   googleSignIn(a.id)}
   else{openTokenBox(a.connection);$("#ac-ig").open=true;$("#ac-ig").scrollIntoView({behavior:"smooth",block:"center"})}};
  const sb=el("button",{class:"cbtn sec",type:"button",text:acOpen.has(a.id)?"Hide settings":"Settings"});
  sb.onclick=()=>{if(acOpen.has(a.id))acOpen.delete(a.id);else acOpen.add(a.id);renderAccounts()};
@@ -1200,7 +1222,8 @@ function renderYtAdd(){
   return el("div",{class:"inl"},fi,btn,m)};
  if(!has){body.append(el("div",{class:"help",text:"Connecting a channel needs a one-time Google client file. It takes about five minutes."}),guide,up())}
  else{
-  body.append(el("div",{},el("a",{class:"cbtn",href:"/oauth/google/start?account=new",text:"Connect a YouTube channel",style:"display:inline-block;text-decoration:none"})),
+  const cn=el("button",{class:"cbtn",type:"button",text:"Connect a YouTube channel"});cn.onclick=()=>googleSignIn("new");
+  body.append(el("div",{},cn),
    el("div",{class:"help",text:"Google will ask which channel; pick a brand channel to add it. Repeat for each channel."}),guide);
   const rp=el("button",{class:"cbtn sec",type:"button",text:ytReplace?"Cancel":"Replace the Google client file"});rp.onclick=()=>{ytReplace=!ytReplace;renderYtAdd()};
   body.append(el("div",{},rp));if(ytReplace)body.append(up())}}
@@ -1280,6 +1303,8 @@ $("#ex").onclick=async()=>{const b=$("#ex");b.disabled=true;msg("#ex-msg","Copyi
 // ---------- messages on the phone
 let PH=null;
 function showPhone(d){PH=d;$("#ph-off").hidden=d.on;$("#ph-off").style.display=d.on?"none":"";$("#ph-box").hidden=!d.on;$("#ph-box").style.display=d.on?"flex":"none";$("#ph-n").textContent=d.a_day;$("#ph-url").value=d.url;$("#ph-topic").value=d.topic;$("#ph-save").hidden=true;[$("#ph-from").value,$("#ph-to").value]=d.night.split("-");
+ const tap=/Android/.test(navigator.userAgent);$("#ph-tap").hidden=!tap;for(const x of document.querySelectorAll("#ph .ph-hand"))x.hidden=tap;
+ if(d.on){const u=new URL(d.url);$("#ph-open").href=`ntfy://${u.host}/${d.topic}?display=Clipper${u.protocol==="http:"?"&secure=false":""}`}
  if(d.on&&d.failed)msg("#ph-msg","The last message did not get through. "+d.failed.why,"bad")}
 const PHB=()=>({page:location.origin,tz:Intl.DateTimeFormat().resolvedOptions().timeZone});
 async function loadPhone(){const d=await j("/api/phone");showPhone(d.on&&!d.page?await post("/api/phone",{on:true,url:d.url,...PHB()}):d)}
@@ -1291,7 +1316,7 @@ $("#ph-save").onclick=()=>setPhone(true,val("#ph-url"),"Address saved. Send a te
 $("#ph-url").addEventListener("input",()=>{$("#ph-save").hidden=val("#ph-url").trim()===PH.url});
 $("#ph").addEventListener("click",async e=>{const b=e.target.closest("[data-ph]");if(!b)return;const t=b.dataset.ph;msg("#ph-msg",await copyText(val("#ph-"+t))?(t==="url"?"Address copied.":"Topic copied."):"Could not copy. Select the text and copy it yourself.")});
 $("#ph-test").onclick=async()=>{const b=$("#ph-test");b.disabled=true;msg("#ph-msg","Sending...");
- try{await post("/api/phone/test",{});msg("#ph-msg","The server took the test. Look at your phone: Clipper cannot see whether it arrived there.","ok")}catch(e){msg("#ph-msg","Not sent. "+e.message,"bad")}finally{b.disabled=false}};
+ try{await post("/api/phone/test",{});msg("#ph-msg","The server took the test. If your phone shows nothing within 10 seconds, the ntfy app is not subscribed to this topic, or the phone cannot reach the server address.","ok")}catch(e){msg("#ph-msg","Not sent. "+e.message,"bad")}finally{b.disabled=false}};
 $("#ac-diag").onclick=async()=>{const b=$("#ac-diag");b.disabled=true;msg("#ac-diag-msg","Collecting...");
  try{const r=await fetch("/api/diagnostics");if(!r.ok)throw new Error("HTTP "+r.status);const t=await r.text();
   if(await copyText(t)){msg("#ac-diag-msg","Copied","ok")}else msg("#ac-diag-msg","Could not copy to the clipboard","bad")}

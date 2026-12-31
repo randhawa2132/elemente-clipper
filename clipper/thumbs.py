@@ -354,9 +354,9 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
             f = r[1]
             blink = 0.5 if f["open"] < 0.45 and f["how"] < 0.4 else 0.0          # laughing people close their eyes, that is fine
             return (f["how"] + 0.3 * f["open"] + 0.25 * (1 - f["turn"]) + 0.35 * min(1.4, r[3] / clear) + 0.4 * r[2] / big + 0.15 * r[4] - blink
-                    - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)))
+                    - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)) - 4 * max(0.0, _outside(r[0]) - 0.12))
         best = max(rows, key=points)
-        if not best[0]["cam"] or best[1]["how"] >= FLAT:
+        if not best[0]["cam"] or best[1]["how"] >= FLAT and _outside(best[0]) < NO_EYES:
             return best[0]
     vals = []
     for im, f, t in zip(ims, files, times):
@@ -369,6 +369,7 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
 
 SOFT = 0.033                    # edges for the contrast, measured on 73 faces: soft ones 0.029 to 0.033, small webcams from 0.034
 FLAT = 0.1                      # weaker is a face without any expression
+NO_EYES = 0.25                  # from here on the edge of the webcam hides the eyes, measured on 150 pictures: up to 0.18 they are seen, from 0.33 they are gone
 
 
 def _usable(face: dict, im: Image.Image) -> bool:
@@ -379,6 +380,14 @@ def _cut_off(face: dict, im: Image.Image) -> bool:
     """Part of the face lies outside of the picture: the forehead and eyes, or one half."""
     x, y, w, h = face["box"]
     return x < -0.05 * w or y < -0.05 * h or x + w > im.width + 0.05 * w or y + h > im.height + 0.1 * h
+
+
+def _outside(row: dict) -> float:
+    """The part of the face that lies beyond an edge of the webcam: somebody leans out of the picture."""
+    if not row["cam"]:
+        return 0.0
+    (x, y, w, h), (x0, y0, x1, y1) = row["face"], row["cam"]
+    return max(0.0, (x0 - x) / w, (x + w - x1) / w, (y0 - y) / h, (y + h - y1) / h)
 
 
 def _looks_down(face: dict) -> bool:

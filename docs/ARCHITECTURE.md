@@ -275,7 +275,7 @@ Public API (used by the watcher, the review server and the CLI):
 
 </details>
 
-1711 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
+1717 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
 
 ### `clipper/vodchat.py`
 
@@ -549,7 +549,7 @@ A clip never waits for or fails because of its thumbnail: make() returns None an
 
 </details>
 
-771 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
+780 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
 
 ### `clipper/message.py`
 
@@ -941,7 +941,7 @@ Nothing here may stop a post: callers get an empty answer when something is wron
 
 </details>
 
-720 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
+725 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
 
 ### `clipper/levels.py`
 
@@ -1040,7 +1040,7 @@ Standard library only. Binds to 127.0.0.1. Run with `serve(cfg, port=8765)`.
 
 </details>
 
-2125 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
+2128 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/review_accounts.py`
 
@@ -1052,7 +1052,7 @@ Review-server endpoints for accounts, sign-in, keys, posting and diagnostics. Ea
 
 HTML / CSS / JS of the Settings panel on the review page (kept apart from review.py's server code).
 
-1448 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
+1473 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
 
 ### `clipper/setups_page.py`
 

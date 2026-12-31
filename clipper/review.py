@@ -669,6 +669,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/phone/test":
                 why = notify.phone_test(self.cfg)
                 return self._err(502, why) if why else self._json({"ok": True})
+            if route == "/api/gone":
+                growth.deleted_by_user(self.store)
+                return self._json({"ok": True})
             if route == "/api/posting":
                 if not isinstance(payload.get("stop"), bool):
                     return self._err(400, "stop must be true or false")
@@ -972,8 +975,8 @@ class Handler(BaseHTTPRequestHandler):
                 ch = payload.get("changes")
                 if not isinstance(ch, dict):
                     raise ValueError("changes must be an object")
-                gone = scout.change(self.cfg, self.store, "update", key, fields=ch)[1]
-                done = "saved"
+                e, gone = scout.change(self.cfg, self.store, "update", key, fields=ch)
+                done = f"{scout._title(e)} is {'on' if e['enabled'] else 'off'}" if set(ch) == {"enabled"} else "saved"
             elif action == "delete":
                 key = payload.get("key")
                 if not isinstance(key, str) or not key:
@@ -1682,7 +1685,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function ago(s){s=Math.max(0,s);if(s<60)return Math.floor(s)+" s ago";if(s<3600)return Math.floor(s/60)+" min ago";
  if(s<86400)return (s/3600).toFixed(1).replace(/\.0$/,"")+" h ago";return Math.floor(s/86400)+" d ago"}
-function toast(m,bad){const t=$("#toast");t.textContent=m;t.className=bad?"bad":"";clearTimeout(toast.h);toast.h=setTimeout(()=>t.textContent="",bad?9000:3500)}
+function toast(m,bad){const t=$("#toast");t.textContent=m;t.className=bad?"bad":"";clearTimeout(toast.h);toast.h=setTimeout(()=>t.textContent="",bad||m.length>70?9000:3500)}
 async function api(path,body){
  const r=await fetch(path,{method:"POST",headers:{"X-Review":"1","Content-Type":"application/json"},body:JSON.stringify(body||{})});
  let j={};try{j=await r.json()}catch(e){}
@@ -1702,11 +1705,11 @@ function needs(d){const N=[],T=a=>a.platform==="instagram"?"Instagram":"YouTube"
  if(!d.running&&!hmSetup)N.push(["Clipper has stopped, so nothing is recorded or posted. Restart the computer it runs on: Clipper starts with it.","Check again",()=>load(true)]);
  for(const a of accts){const p=a.pace;if(!p)continue;
   if(a.refused)N.push([a.error,"Open YouTube Studio","https://studio.youtube.com"]);
-  else if(a.state!=="connected")N.push([`${a.name} must sign in to ${T(a)} again before clips can go out there.`,"Sign in again",a.platform==="youtube"?"/oauth/google/start?account="+encodeURIComponent(a.id):"#settings/accounts"]);
+  else if(a.state!=="connected")N.push([`${a.name} must sign in to ${T(a)} again before clips can go out there.`,"Sign in again",a.platform==="youtube"?()=>googleSignIn(a.id):"#settings/accounts"]);
   else if(p.silent&&d.running)N.push([`No clip has gone out on ${a.name} since ${fmtNext(p.silent)}. ${paceWhy(p)}`,p.waiting?"See the posting rules":"Check your streamers",p.waiting?"#accounts?rules="+encodeURIComponent(a.id):"#settings/streams"]);
   else if(p.user&&a.mode!=="auto")N.push([`${a.name} is on Manual, so only clips you post yourself go out.`,"Turn on automatic posting",async()=>{
    if(!confirm(`Let Clipper post up to ${a.cap} clips a day to ${a.name}? It starts right away. You can switch back to Manual in Settings.`))return;
-   try{await api("/api/accounts/"+encodeURIComponent(a.id),{mode:"auto"});toast(a.name+" now posts by itself")}catch(e){toast(e.message,true)}load(true)}]);
+   try{const r=await api("/api/accounts/"+encodeURIComponent(a.id),{mode:"auto"});toast(`${a.name} now posts by itself. ${paceWhy(r.account.pace)}`)}catch(e){toast(e.message,true)}load(true)}]);
   else if(p.user)N.push([`Good clips are waiting, but the posting rules of ${a.name} hold them back.`,"See what to change","#accounts?rules="+encodeURIComponent(a.id)])}
  const H=new Map();for(const a of accts)for(const h of (a.pace||{}).hot||[])H.set(h.id,h);
  for(const h of H.values())N.push([`${h.name} clip waits for your check: ${h.why}.`,"Show the clip",()=>showClip(h.id)]);
@@ -1720,7 +1723,7 @@ function needs(d){const N=[],T=a=>a.platform==="instagram"?"Instagram":"YouTube"
  for(const a of accts){const t=a.thumbs;if(!t)continue;const n=t.n===1?"1 video":t.n+" videos",show=()=>{$('#tabs [data-k="uploaded"]').click();$("#list").scrollIntoView()};
   N.push([`${n} on ${a.name} ${t.n===1?"has":"have"} no thumbnail from Clipper. ${thumbNote(t)}`,t.verify?"Verify the phone number":"Show "+(t.n===1?"it":"them"),t.verify?"https://www.youtube.com/verify":show])}
  if(d.need)N.push(d.need);
- if(d.gone)N.push([`${d.gone===1?"1 video is":d.gone+" videos are"} no longer on YouTube. If you did not delete ${d.gone===1?"it":"them"}, look for a claim or a block.`,"Open YouTube Studio","https://studio.youtube.com"]);
+ if(d.gone)N.push([`${d.gone===1?"1 video is":d.gone+" videos are"} no longer on YouTube. If you did not delete ${d.gone===1?"it":"them"}, look for a claim or a block.`,`I deleted ${d.gone===1?"it":"them"}`,async()=>{try{await api("/api/gone",{})}catch(e){toast(e.message,true)}load(true)},"Open YouTube Studio","https://studio.youtube.com"]);
  if(d.ai_since)N.push([`Claude has not answered since ${fmtNext(d.ai_since)}, so new clips wait. Clipper tries again every 10 minutes. If it lasts, check the plan and the sign-in.`,"Check the connection","#settings/ai"]);
  if(d.transcripts){const r=d.transcripts.reason,us=/ElevenLabs/.test(r)&&/credits|key/.test(r);
   N.push([`New clips have no captions since ${fmtNext(d.transcripts.since)}. ${r}`,us?"Open ElevenLabs":"Check again",us?"https://elevenlabs.io/app":()=>load(true)])}

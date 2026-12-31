@@ -457,6 +457,29 @@ def test_full_with_the_users_own(world, api):
     assert len(w.on()) == 8
 
 
+def test_a_switch_works_while_a_clip_is_being_cut(world, api):
+    """On 31 December every switch was refused for as long as any clip was in the making, and with a busy stream that is most of the time."""
+    w = world({n: {"posted_by": 9 - i} for i, n in enumerate(NAMES[:7])}, [mine(1), mine(2, enabled=False)])
+    w.look()
+    assert len(w.on()) == 8 and scout._status(w.cfg)
+    auto = [C.entry_key(r) for r in w.rows() if scout._auto(r)]
+    for i, k in enumerate(auto[:-1]):               # all but one recorded a short time ago: their moments may still wait
+        f = w.cfg.data_dir / "sessions" / k / "1" / "a.ts"
+        f.parent.mkdir(parents=True)
+        f.write_text("")
+        os.utime(f, (time.time() - 120 * (i + 1),) * 2)
+    C.write_json_atomic(w.cfg.data_dir / "status.json", {"updated": time.time(), "live": [], "queue": 1, "busy_workers": 2})
+    s, t = api.post("/api/streams", {"action": "update", "key": "youtube-mine2", "changes": {"enabled": True}})
+    d = json.loads(t)
+    assert s == 200 and d["message"].startswith("Mine2 is on. It works") and "Taken out to make room: " in d["message"], t[:300]
+    assert "mine2" in w.on() and auto[-1] not in [C.entry_key(r) for r in w.rows()] and set(auto[:-1]) <= {C.entry_key(r) for r in w.rows()}
+    s, t = api.post("/api/streams", {"action": "update", "key": "youtube-mine2", "changes": {"enabled": False}})
+    assert s == 200 and json.loads(t)["message"].startswith("Mine2 is off.") and "mine2" not in w.on()
+    api.post("/api/streams", {"action": "add", "url": "https://www.youtube.com/@mine3"})
+    s, t = api.post("/api/streams", {"action": "update", "key": "youtube-mine2", "changes": {"enabled": True}})
+    assert s == 400 and "Switch one off first" in t and "mine2" not in w.on()
+
+
 def test_who_the_user_removes_is_not_chosen_again(world):
     w = world({"Mythpat": {}}, [mine(1)])
     w.look()

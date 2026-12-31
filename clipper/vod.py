@@ -545,9 +545,13 @@ def _youtube_meta(info: dict) -> dict:
     lb = mf.get("liveBroadcastDetails") or {}
     return {"title": vd.get("title") or "", "duration": float(vd.get("lengthSeconds") or 0), "game": game,
             "handle": handle or vd.get("channelId", ""), "channel_id": vd.get("channelId", ""),
-            "streamer": vd.get("author") or handle, "air_start": _iso_epoch(lb.get("startTimestamp")), "replayed": replays(data),
+            "streamer": vd.get("author") or handle, "air_start": _iso_epoch(lb.get("startTimestamp")), "air_end": _iso_epoch(lb.get("endTimestamp")), "replayed": replays(data),
             "closed": "" if (ps := player.get("playabilityStatus") or {}).get("status", "OK") == "OK" else ps.get("reason") or ps["status"],
             "uploaded": vd.get("isLiveContent") is False}           # a finished video, never a stream (a premiere too)
+
+
+class NotReady(RuntimeError):
+    """The stream ended a short time ago: until YouTube has prepared the recording only small pieces of it can be loaded."""
 
 
 def resolve_meta(info: dict) -> dict:
@@ -1340,9 +1344,11 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
     t0 = time.time()
     try:
         dl = download(cfg, ctl, meta, start, end, workdir, dl_progress)
-    except BaseException:           # else the chat goes on, writes "reading chat" into the ended job, and the queue waits for it
+    except BaseException as e:      # else the chat goes on, writes "reading chat" into the ended job, and the queue waits for it
         abort_chat.set()
         chat_thread.join(20)
+        if type(e) is RuntimeError and (meta.get("air_end") or 0) > time.time() - 86400:
+            raise NotReady(str(e)) from e
         raise
     ctl.has_video = True
     vod_path: Path = dl["file"]
@@ -1575,12 +1581,12 @@ def run_job(cfg, store, job_id: str, stop: threading.Event | None = None, on_sto
         else:
             ctl.set(force=True, status="failed", stage="Failed", error="Claude did not answer for a day.", finished=time.time())
     except Exception as e:  # noqa: BLE001
-        n = int(job.get("misses") or 0)
+        n, early = int(job.get("misses") or 0), isinstance(e, NotReady)
         # nobody is there to start it again, and it used a place of the day. ValueError = this video can never be used
-        if (job.get("auto") or job.get("maker")) and not ctl.has_video and (type(e) is not ValueError or "not a bot" in str(e)) and n < 3:
+        if early or (job.get("auto") or job.get("maker")) and not ctl.has_video and (type(e) is not ValueError or "not a bot" in str(e)) and n < 3:
             log.warning("%s: the video did not come (try %d): %s", job_id, n + 1, str(e)[:300])
-            ctl.set(force=True, status="queued", stage="YouTube does not give the video. Clipper tries again by itself.", progress=0.0, owner_pid=None,
-                    misses=n + 1, not_before=time.time() + 1800.0 * 2 ** n)
+            ctl.set(force=True, status="queued", progress=0.0, owner_pid=None, misses=n + (not early), not_before=time.time() + 1800.0 * (1 if early else 2 ** n),
+                    stage="YouTube is still preparing this stream. Clipper tries again every 30 minutes." if early else "YouTube does not give the video. Clipper tries again by itself.")
         else:
             plain = getattr(e, "plain", False)          # already in the user's words
             log.warning("%s: failed: %s", job_id, e, exc_info=not plain)

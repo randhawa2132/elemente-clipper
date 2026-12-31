@@ -84,7 +84,7 @@ function cards(C){const a=C.with,b=C.without;return a.n||b.n?box("Super Chat on 
 function parts(s){return s.n?box("Stories in parts",mk("div","",s.ratio==null?`${N(s.n)} ${s.n===1?"story":"stories"} measured. Clipper compares part 1 and part 2 after ${s.need}.`:`Part 1 typically gets ${N(s.one)} views, part 2 ${N(s.two)} (${s.n} stories, 48 hours after posting).`),s.subs!=null&&mk("div","help",`New subscribers per part: ${s.subs} on average.`)):null}
 function watched(y){const k=[];
  for(const a of y.ask){k.push(mk("div","",(y.ask.length>1?a.name+": ":"")+a.text));const r=mk("div","csave");
-  if(a.problem==="permission"){const b=mk("button","cbtn sec","Connect again");b.type="button";b.onclick=()=>{location.href="/oauth/google/start?account="+encodeURIComponent(a.id)};r.append(b)}
+  if(a.problem==="permission"){const b=mk("button","cbtn sec","Connect again");b.type="button";b.onclick=()=>googleSignIn(a.id);r.append(b)}
   if(a.problem!=="later"){const l=mk("a",a.problem==="off"?"cbtn sec":"","Open Google Cloud");l.href="https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com";l.target="_blank";l.rel="noopener noreferrer";r.append(l)}
   if(r.children.length)k.push(r);if(a.problem==="permission")k.push(mk("div","help","First switch on “YouTube Analytics API” in the same Google Cloud project, then connect again."))}
  const row=x=>line(link(x.id,x.title),`${x.watched}% watched`+(x.why?`, ${x.why}`:x.leave?`, ${x.leave.end}% still there at the end`:""));

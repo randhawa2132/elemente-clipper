@@ -392,6 +392,25 @@ def test_no_face_that_looks_down_is_soft_or_empty(tmp_path, monkeypatch):
     assert picked([a], {"how": 0.02}) == (0, True) and picked([a], {"how": 0.02}, cam=[0, 0.5, 0.25, 0.5]) == (0, False)     # there the game is better
 
 
+def test_a_face_that_leans_out_of_the_webcam_loses(tmp_path, monkeypatch):
+    """31 December, the second live clip: the picture showed a mouth and a nose, the eyes were above the edge of the webcam."""
+    for n in "abc":
+        Image.effect_noise((640, 360), 60).convert("RGB").save(tmp_path / f"{n}.png")
+    a, b, c = (tmp_path / f"{n}.png" for n in "abc")
+    cam, face = [0.6, 0.5, 0.4, 0.5], {"turn": 0.1, "open": 0.9, "down": 5}         # the webcam begins at 384, 180
+
+    def picked(files, *rows):
+        it = iter(rows * 2)
+        monkeypatch.setattr(thumbs, "_look", lambda *_: [{**face, **dict(zip(("box", "how"), next(it)))}])
+        got = thumbs.pick(files, list(range(len(files))), 0.0, cam)
+        return got["t"], bool(got["face"])
+    out, seen, inside = (450, 146, 80, 100), (450, 171, 80, 100), (450, 200, 80, 100)          # 34 %, 9 % and nothing of the face is cut
+    assert picked([a, b], (out, 0.44), (inside, 0.12)) == (1, True)
+    assert picked([a, b, c], (out, 0.44), (seen, 1.0), (inside, 0.2)) == (1, True), "a little hair is missing: the strongest reaction still wins"
+    assert picked([a], (out, 0.44)) == (0, False), "no eyes at all: the game is better"
+    assert picked([a, b], ((352, 200, 80, 100), 0.5), (inside, 0.12)) == (1, True), "half of it is beside the webcam"
+
+
 def test_a_person_who_walks_around_is_found(tmp_path, monkeypatch):
     files = []
     for i in range(12):

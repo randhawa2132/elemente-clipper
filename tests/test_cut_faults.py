@@ -119,6 +119,22 @@ def past(cfg, monkeypatch, tmp_path):
     return go
 
 
+def test_a_stream_that_has_just_ended_is_tried_again_until_youtube_has_it(cfg, past, monkeypatch):
+    """For an hour or more YouTube gives only small pieces: a link pasted in that time said "Failed" with the words of ffmpeg."""
+    store, ended = Store(cfg.db_path), [600.0]
+    j, _ids = past([])
+    meta = vod.resolve_meta({})
+    monkeypatch.setattr(vod, "resolve_meta", lambda info: {**meta, "air_end": time.time() - ended[0]})
+    monkeypatch.setattr(vod, "download", lambda *a: (_ for _ in ()).throw(RuntimeError("YouTube download (yt-dlp) failed: 110.70KiB")))
+    for _ in range(5):                      # more tries than a video that does not come at all
+        assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "queued"
+        with vod._txn(cfg) as jobs:
+            assert "still preparing" in jobs[j]["stage"] and 1700 < jobs[j]["not_before"] - time.time() < 1900 and not jobs[j].get("misses")
+            jobs[j]["not_before"] = 0
+    ended[0] = 2 * 86400.0
+    assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "failed"
+
+
 def test_the_other_moments_of_a_past_stream_are_made(cfg, past, monkeypatch):
     store, tried, fail = Store(cfg.db_path), [], {120.0: 9, 300.0: 1}
     j, _ids = past([120.0, 300.0, 600.0, 900.0])

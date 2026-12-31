@@ -106,8 +106,13 @@ def _blocked(store, p: dict, shut: str) -> None:
 
 def gone(store, since: float, seen: bool = False) -> list[str]:
     """Video ids that vanished from YouTube after `since`. seen = only those whose views were read before, so it happened lately."""
-    return [r["remote_id"] for r in store._run("SELECT remote_id FROM posts p WHERE json_extract(features,'$.gone.n')>1 AND json_extract(features,'$.gone.since')>?" + (
+    return [r["remote_id"] for r in store._run("SELECT remote_id FROM posts p WHERE json_extract(features,'$.gone.n')>1 AND json_extract(features,'$.gone.mine') IS NULL AND json_extract(features,'$.gone.since')>?" + (
         " AND EXISTS(SELECT 1 FROM results r WHERE r.video_id=p.remote_id AND r.views IS NOT NULL)" if seen else ""), (since,), "all")]
+
+
+def deleted_by_user(store) -> None:
+    """The user deleted the videos that are gone, so nobody is told about them any more."""
+    store._run("UPDATE posts SET features=json_set(features,'$.gone.mine',1) WHERE json_extract(features,'$.gone.n')>1")
 
 
 def read(cfg, store, now: float | None = None) -> int:
