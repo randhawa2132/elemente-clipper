@@ -478,7 +478,8 @@ def test_a_person_who_walks_around_is_found(tmp_path, monkeypatch):
     assert not thumbs.pick(files, list(range(12)), 0.0)["face"]
 
 
-def test_a_corner_that_is_only_a_guess_does_not_hide_a_large_face(tmp_path, monkeypatch):
+@pytest.mark.parametrize("place", [None, (0.03, 0.55, 0.1, 0.2)])         # a corner; where the face was at one moment of a walk (31 December: a smeared face, while the clip was full of clear ones)
+def test_a_place_that_is_only_a_guess_does_not_hide_a_large_face(tmp_path, monkeypatch, place):
     files = []
     for i in range(12):
         Image.effect_noise((640, 360), 60).convert("RGB").save(tmp_path / f"{i:02}.png")
@@ -489,11 +490,13 @@ def test_a_corner_that_is_only_a_guess_does_not_hide_a_large_face(tmp_path, monk
         i = nr[im.tobytes()]
         if part is None:
             return [{"box": (200, 80, 80, big), "turn": 0.1, "down": 5, "open": 0.9, "how": 0.6}] if i == 7 else []
-        return [{"box": (20, 200, 50, 60), "turn": 0.6, "down": 5, "open": 0.9, "how": 0.1}] if part == thumbs._PARTS[0] and i in (0, 2, 4) else []
+        return [{"box": (20, 200, 50, 60), "turn": 0.6, "down": 5, "open": 0.9, "how": 0.1}] if part == (place or thumbs._PARTS[0]) and i in (0, 2, 4) else []
     monkeypatch.setattr(thumbs, "_look", look)
-    assert thumbs.pick(files, list(range(12)), 0.0)["t"] == 7
-    monkeypatch.setattr(thumbs, "_look", lambda *a: look(*a, big=50))          # a small one in the whole picture: the corner stays
-    assert thumbs.pick(files, list(range(12)), 0.0)["t"] in (0, 2, 4)
+    assert thumbs.pick(files, list(range(12)), 0.0, place)["t"] == 7
+    if place:
+        assert thumbs.pick(files, list(range(12)), 0.0, place, edges=True)["t"] in (0, 2, 4), "a webcam stays where it is"
+    monkeypatch.setattr(thumbs, "_look", lambda *a: look(*a, big=50))          # a small one in the whole picture: the place stays
+    assert thumbs.pick(files, list(range(12)), 0.0, place)["t"] in (0, 2, 4)
 
 
 @pytest.mark.parametrize("text,want", [("hindi", "PART 2"), ("english", "PART 2"), (None, "PART 2"), ("portuguese", "PARTE 2"), ("german", "TEIL 2"), ("tamil", "பாகம் 2")])
@@ -701,7 +704,7 @@ def test_the_page_says_why_a_thumbnail_is_missing(tube, cfg, status, reason, why
 
 
 def test_the_page_gets_the_reason_and_hides_post_on_a_fault(cfg):
-    assert 'if(vid&&!c.fault&&' in review.PAGE and '<textarea class="t"' in review.PAGE and "c.held" in review._panel.FEED_JS
+    assert 'if(vid&&!c.fault&&' in review.PAGE and '<textarea class="t"' in review.PAGE and "data-held" in review.PAGE and "whenHtml(c)" in review._panel.FEED_JS
 
 
 def test_what_the_ai_was_shown_is_deleted(cfg, monkeypatch):

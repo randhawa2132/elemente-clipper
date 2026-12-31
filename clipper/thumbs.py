@@ -334,7 +334,9 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, 
     except Exception as e:  # noqa: BLE001
         faces_work = False
         log.warning("no face search for the thumbnail: %s", e)
-    guess = found and found[0] in _PARTS and not cam        # only a corner that showed a face twice: a large face in the whole picture comes first
+    # no webcam: where the face was once, or a corner that showed one twice. Somebody who walks around is not there for long, so a large face in the
+    # whole picture comes first
+    guess = found and found[0] and not (cam and edges)
     rows, near = [], lambda t: max(0.0, 1 - abs(t - at) / 6)
     for spots in (((None,), found) if guess else (found,) if found else ((None,), _THIRDS)) if faces_work else ():
         moving = spots is not found         # nobody sits at one place: a person who walks around, or a game without a webcam
