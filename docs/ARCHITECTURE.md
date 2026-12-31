@@ -85,7 +85,7 @@ All checks look at sys.platform / os.name at call time (not import time) so test
 
 </details>
 
-607 lines. Uses: config. Used by: __main__, accounts, ai, audio, brain, captions, check, config, cutter, display, doctor, fill, finder, gameplay, imports, insights, janitor, makers, names, notify, posting, recorder, review, review_accounts, scout, second, secrets, selftest, senses, setups, sources, stock, story, tags, thumbs, trends, viewers, vod, watermark. Tests that import it: test_card, test_cut_faults, test_fix_last, test_fix_posting, test_gameplay, test_message, test_platform, test_story.
+608 lines. Uses: config. Used by: __main__, accounts, ai, audio, brain, captions, check, config, cutter, display, doctor, fill, finder, gameplay, imports, insights, janitor, makers, names, notify, posting, recorder, review, review_accounts, scout, second, secrets, selftest, senses, setups, sources, stock, story, tags, thumbs, trends, viewers, vod, watermark. Tests that import it: test_card, test_cut_faults, test_fix_last, test_fix_posting, test_gameplay, test_message, test_platform, test_story.
 
 ### `clipper/store.py`
 
@@ -304,7 +304,7 @@ Past streams that start by themselves when clips run short (youtube.fill_from_pa
 
 New videos of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any other. On top of that: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down.
 
-333 lines. Uses: accounts, audience, config, fill, gameplay, notify, platform_utils, trends, vod. Used by: cutter, growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
+332 lines. Uses: accounts, audience, config, fill, gameplay, notify, platform_utils, trends, vod. Used by: growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
 
 ### `clipper/imports.py`
 
@@ -479,7 +479,7 @@ From the chosen seconds to a finished 1080x1920 video with its picture.
 
 Cut worker: spike -> analysis window -> whisper once -> AI (or heuristic) picks the range -> vertical render.
 
-1094 lines. Uses: ai, audience, brain, captions, check, clean, config, crash, fonts, gameplay, growth, languages, levels, makers, message, names, niches, notify, platform_utils, posting, second, senses, sources, spikes, store, story, thumbs. Used by: __main__, check, finder, gameplay, gemini, imports, message, selftest, stock, story, vod, watermark. Tests that import it: test_card, test_check, test_crash, test_cut_faults, test_display, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_posting, test_gameplay, test_growth, test_imports, test_judge, test_layout, test_makers, test_message, test_methods, test_names_review, test_no_answer, test_review_31, test_series, test_stock, test_story, test_thumbs, test_transcripts.
+1093 lines. Uses: ai, audience, brain, captions, check, clean, config, crash, fonts, gameplay, growth, languages, levels, message, names, niches, notify, platform_utils, posting, second, senses, sources, spikes, store, story, thumbs. Used by: __main__, check, finder, gameplay, gemini, imports, message, selftest, stock, story, vod, watermark. Tests that import it: test_card, test_check, test_crash, test_cut_faults, test_display, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_posting, test_gameplay, test_growth, test_imports, test_judge, test_layout, test_makers, test_message, test_methods, test_names_review, test_no_answer, test_review_31, test_series, test_stock, test_story, test_thumbs, test_transcripts.
 
 ### `clipper/captions.py`
 
@@ -549,7 +549,7 @@ A clip never waits for or fails because of its thumbnail: make() returns None an
 
 </details>
 
-783 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
+793 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
 
 ### `clipper/message.py`
 

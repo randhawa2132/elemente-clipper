@@ -226,9 +226,10 @@ def hwaccel_input_args(cfg, hw: bool = True) -> list:
 
 def card_args() -> tuple[list, list]:
     """(once per command, before each video input) for a graph that stays on the NVIDIA card. One shared device: every extra
-    one takes about 90 MB of memory and as much on the card."""
+    one takes about 90 MB of memory and as much on the card. The filter leaves out what comes before the first full picture after a seek: those
+    pictures build on earlier ones, the card refuses them, and 1 clip in 10 was made a second time without it. Needs ffmpeg 7."""
     return (["-init_hw_device", "cuda=card", "-filter_hw_device", "card"],
-            ["-hwaccel", "cuda", "-hwaccel_device", "card", "-hwaccel_output_format", "cuda"])
+            ["-hwaccel", "cuda", "-hwaccel_device", "card", "-hwaccel_output_format", "cuda", "-bsf:v", "noise=drop='not(gte(st(0,ld(0)+key),1))'"])
 
 
 def video_encoder_args(cfg, hw: bool, on_card: bool = False) -> list:

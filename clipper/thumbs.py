@@ -345,7 +345,7 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, 
                 if not _usable(face, im) or moving and h < 0.15 * im.height or _cut_off(face, im) or _looks_down(face) or _soft(spot):
                     continue
                 if (out := _outside(face["box"], cam, im.size) if edges else 0.0) < NO_EYES:
-                    rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t), out])
+                    rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t), out, im])
         if rows:
             break
     if rows:
@@ -356,8 +356,8 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, 
             blink = 0.5 if f["open"] < 0.45 and f["how"] < 0.4 else 0.0          # laughing people close their eyes, that is fine
             return (f["how"] + 0.3 * f["open"] + 0.25 * (1 - f["turn"]) + 0.35 * min(1.4, r[3] / clear) + 0.4 * r[2] / big + 0.15 * r[4] - blink
                     - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)) - 4 * max(0.0, r[5] - 0.12))
-        best = max(rows, key=points)
-        if not best[0]["cam"] or best[1]["how"] >= FLAT:
+        best = next((r for r in sorted(rows, key=points, reverse=True) if _again(r[1], r[6], root)), None)
+        if best and (not best[0]["cam"] or best[1]["how"] >= FLAT):
             return best[0]
     vals = []
     for im, f, t in zip(ims, files, times):
@@ -375,6 +375,16 @@ NO_EYES = 0.25                  # from here on the edge of the webcam hides the 
 
 def _usable(face: dict, im: Image.Image) -> bool:
     return face["box"][3] >= max(56, 0.035 * im.height)
+
+
+def _again(face: dict, im: Image.Image, root) -> bool:
+    """Is it still a face from nearer? A spot on a wall was one in the whole picture, and the thumbnail showed an empty room (31 December)."""
+    x, y, w, h = face["box"]
+
+    def near(m):
+        x0, y0, x1, y1 = max(0.0, x - m * w), max(0.0, y - m * h), min(im.width, x + w + m * w), min(im.height, y + h + m * h)
+        return any(senses._iou(f["box"], face["box"]) > 0.5 for f in _look(im, (x0 / im.width, y0 / im.height, (x1 - x0) / im.width, (y1 - y0) / im.height), root))
+    return near(0.3) and near(0.8)
 
 
 def _cut_off(face: dict, im: Image.Image) -> bool:

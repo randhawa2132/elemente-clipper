@@ -22,7 +22,7 @@ from . import notify
 from . import captions as caps
 from . import spikes as spk
 from . import sources as srcmod
-from . import audience, check, crash, gameplay, growth, levels, makers, message, thumbs
+from . import audience, check, crash, gameplay, growth, levels, message, thumbs
 from . import languages
 from . import names
 from . import niches
@@ -784,9 +784,8 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
     extra["ai_json"] = json.dumps(decision, ensure_ascii=False)
     shutil.rmtree(work, ignore_errors=True)
     status, err = "pending", None
-    least = max(cfg.ai.min_score, makers.MIN_SCORE) if maker else cfg.ai.min_score
-    if decision["score"] < least and not ctx.get("whole"):
-        status, err = "rejected", f"score {decision['score']} < min_score {least}: {decision['reason'][:200]}"
+    if decision["score"] < cfg.ai.min_score and not ctx.get("whole"):
+        status, err = "rejected", f"score {decision['score']} < min_score {cfg.ai.min_score}: {decision['reason'][:200]}"
     store.add_clip(cid, ctx["key"], cdir / "clip.mp4", cdir / "thumb.jpg", decision["title"], decision["description"],
                    spike, status=status, created_wall=created_wall, error=err, **extra)
     log.info("CLIP %s %s score=%s %.0fs ready in %.0fs (%s, %d captions) -> %s", cid, status.upper(),

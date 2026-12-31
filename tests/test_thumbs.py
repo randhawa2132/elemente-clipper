@@ -19,6 +19,14 @@ KNOWN = {"CarryMinati": {"kind": "creator", "spellings": ["CarryMinati"], "heard
          "Scout": {"kind": "creator", "spellings": ["Scout"], "heard": [], "short": [], "handle": "", "channel_id": "", "mention": True}}
 
 
+nearer = thumbs._again
+
+
+@pytest.fixture(autouse=True)
+def _made_up_faces(monkeypatch):
+    monkeypatch.setattr(thumbs, "_again", lambda *a: True)
+
+
 def ctx(said="we have only 3 people left. and no logic", titles=("english", "hinglish", "hindi"), **kw):
     return {"key": "k", "platform": "youtube", "display_name": "CarryUnlocked", "handle": "carryunlocked", "stream_title": "Among Us", "game": "",
             "url": "", "subjects": [], "words": [(w, i, i + 0.5) for i, w in enumerate(said.split())], "audience": {"titles": list(titles)}, **kw}
@@ -414,6 +422,28 @@ def test_a_face_that_leans_out_of_the_webcam_loses(tmp_path, monkeypatch):
     cam[:], edges = [0.6, 0.5, 0.13, 0.28], False       # 83 x 101: no webcam but the place of a face that moves
     assert picked([a, b], ((384, 150, 80, 100), 1.0), ((384, 185, 80, 100), 0.12)) == (0, True)
     assert picked([a, b], ((384, 150, 80, 74), 1.0), ((384, 185, 80, 100), 0.12)) == (0, True)
+
+
+@pytest.mark.parametrize("found,want", [({0.3, 0.8}, True), ({0.3}, False), ({0.8}, False), ((), False)])
+def test_a_face_is_still_one_from_nearer(monkeypatch, found, want):
+    """31 December: a spot on a wall was a face in the whole picture, so the thumbnail was an empty room."""
+    box = (300, 100, 60, 80)
+    parts = {round(m, 1): ((300 - 60 * m) / 640, (100 - 80 * m) / 360) for m in (0.3, 0.8)}
+    monkeypatch.setattr(thumbs, "_look", lambda im, part, root: [{"box": (302, 98, 62, 80)}] if any(part[:2] == pytest.approx(parts[m]) for m in found) else [{"box": (420, 100, 60, 80)}])
+    assert nearer({"box": box}, Image.new("RGB", (640, 360)), None) is want
+
+
+def test_the_next_best_face_is_taken_when_the_best_is_none(tmp_path, monkeypatch):
+    files = [tmp_path / "a.png", tmp_path / "b.png"]
+    for f in files:
+        Image.effect_noise((640, 360), 60).convert("RGB").save(f)
+    how = iter([0.9, 0.3] * 2)
+    monkeypatch.setattr(thumbs, "_look", lambda *a: [{"box": (200, 80, 90, 120), "turn": 0.1, "down": 5, "open": 0.9, "how": next(how)}])
+    monkeypatch.setattr(thumbs, "_again", lambda face, *a: face["how"] < 0.5)
+    assert thumbs.pick(files, [0, 1], 0.0)["t"] == 1
+    monkeypatch.setattr(thumbs, "_again", lambda *a: False)
+    how = iter([0.9, 0.3] * 2)
+    assert thumbs.pick(files, [0, 1], 0.0)["face"] is None
 
 
 def test_only_a_webcam_has_edges(cfg, tmp_path, monkeypatch):

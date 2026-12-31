@@ -18,7 +18,6 @@ NEW_DAYS = 3
 MIN_SECONDS = 180.0      # over this it is no Short
 HOURS = 3
 CLIPS = 3                # of one video, at most: more could not go out while they are new
-MIN_SCORE = 7.0          # of 10, weaker ones are thrown away: only the best of somebody else's video is worth a place
 VIDEOS_A_DAY = 2         # in all, and one of each creator
 POSTS_A_DAY = 2          # on one account
 WELL = 0.1               # does well: this share of the creator's usual views for each day it is old, at least for one day

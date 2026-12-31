@@ -383,9 +383,9 @@ def test_a_place_that_is_watched_again_lifts_the_segment_over_it(cfg):
     assert [(c["offset"], c["pre_score"]) for c in got[:4]] == [(860, 10), (600, 10), (310, 9.0), (100, 8)]
 
 
-@pytest.mark.parametrize("score, clear, payoff, left, status", [(7, "yes", "inside", 7, "pending"), (6.5, "yes", "inside", 6.5, "rejected"), (7, "partly", "unsure", 5, "rejected"),
-                                                                (8, "partly", "inside", 7, "pending"), (8, "yes", "unsure", 7, "pending"), (8.5, "no", "unsure", 6.5, "rejected")])
-def test_only_strong_and_clear_clips_of_a_creator_are_kept(rig, monkeypatch, score, clear, payoff, left, status):      # noqa: F811
+@pytest.mark.parametrize("score, clear, payoff, left, status", [(7, "yes", "inside", 7, "pending"), (4, "yes", "inside", 4, "pending"), (7, "partly", "unsure", 5, "pending"),
+                                                                (8, "partly", "inside", 7, "pending"), (8, "yes", "unsure", 7, "pending"), (5, "no", "unsure", 3, "rejected")])
+def test_each_doubt_costs_a_clip_of_a_creator_a_point_and_the_bar_is_the_usual_one(rig, monkeypatch, score, clear, payoff, left, status):      # noqa: F811
     from clipper import second
     claude(monkeypatch, lambda p: reply(score=score))
     monkeypatch.setattr(second, "look", lambda *a: {"clear": clear, "payoff": payoff, "note": "nobody knows who he is", "why": "", "end": "clean", "stop": None})
