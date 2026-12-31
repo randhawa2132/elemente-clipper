@@ -344,17 +344,18 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
                 spot = im.crop((round(x), round(y), round(x + w), round(y + h)))
                 if not _usable(face, im) or moving and h < 0.15 * im.height or _cut_off(face, im) or _looks_down(face) or _soft(spot):
                     continue
-                rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t)])
+                if (out := _outside(face["box"], cam, im.size)) < NO_EYES:
+                    rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t), out])
         if rows:
             break
-    if rows := [r for r in rows if not r[0]["cam"] or _outside(r[0]) < NO_EYES]:
+    if rows:
         big, clear = max(r[2] for r in rows), np.median([r[3] for r in rows]) or 1.0
 
         def points(r):
             f = r[1]
             blink = 0.5 if f["open"] < 0.45 and f["how"] < 0.4 else 0.0          # laughing people close their eyes, that is fine
             return (f["how"] + 0.3 * f["open"] + 0.25 * (1 - f["turn"]) + 0.35 * min(1.4, r[3] / clear) + 0.4 * r[2] / big + 0.15 * r[4] - blink
-                    - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)) - 4 * max(0.0, _outside(r[0]) - 0.12))
+                    - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)) - 4 * max(0.0, r[5] - 0.12))
         best = max(rows, key=points)
         if not best[0]["cam"] or best[1]["how"] >= FLAT:
             return best[0]
@@ -382,11 +383,14 @@ def _cut_off(face: dict, im: Image.Image) -> bool:
     return x < -0.05 * w or y < -0.05 * h or x + w > im.width + 0.05 * w or y + h > im.height + 0.1 * h
 
 
-def _outside(row: dict) -> float:
-    """The part of the face that lies beyond an edge of the webcam: somebody leans out of the picture."""
-    if not row["cam"]:
+def _outside(face, box, size) -> float:
+    """The part of the face that lies beyond an edge of the webcam `box`: somebody leans out of the picture. A box about as large as the face
+    counts only when it is wider than high: else it is the place of a face (cutter.find_face) and has no edges."""
+    x, y, w, h = face
+    edge = _webcam(box, (x + w / 2, y + h / 2, 0, 0), size)
+    if not edge or not _webcam(box, face, size) and edge[2] - edge[0] < 1.15 * (edge[3] - edge[1]):
         return 0.0
-    (x, y, w, h), (x0, y0, x1, y1) = row["face"], row["cam"]
+    x0, y0, x1, y1 = edge
     return max(0.0, (x0 - x) / w, (x + w - x1) / w, (y0 - y) / h, (y + h - y1) / h)
 
 
