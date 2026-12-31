@@ -668,6 +668,8 @@ def tick(cfg) -> None:
                 vod.cancel(cfg, j["id"])
         with C.edit_streams(cfg) as rows:
             with _edit(cfg) as d:
+                if (d["next"] or {}).get("id") != sid:          # the user chose again since then: the next call does that
+                    return
                 if not d["next"].get("saved"):      # after a crash the list may be the new one already
                     d["items"][audience.key(cfg)] = {"streams": copy.deepcopy(rows), "text": audience.current(cfg)["text"], "niche": cfg.niche.default, "titles": cfg.ai.title_language,
                                                      "accounts": [a["id"] for a in _mine(cfg)]}
@@ -685,9 +687,11 @@ def tick(cfg) -> None:
         C.refresh(cfg)              # now, not in 10 seconds: others would work with the old viewers and the new streamers
     # the channels that posted for these viewers before and are with the others now: their hours follow (accounts.load)
     for a in accounts.list(cfg):
-        if a["id"] in (d["items"][sid].get("accounts") or []) and audience.of(a) == load(cfg)["next"].get("was"):
+        if a["id"] in (d["items"][sid].get("accounts") or []) and audience.of(a) == (load(cfg)["next"] or {}).get("was"):
             accounts.use_for_viewers(cfg, a["id"])
     with _edit(cfg) as d:
+        if (d["next"] or {}).get("id") != sid:
+            return
         d.update(next=None, since=time.time())
     notify.send(cfg, "run", "Your viewers changed", f"Clipper now makes Shorts for {name(_choices(cfg, sid))}.", phone=True)
 

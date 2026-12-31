@@ -173,7 +173,7 @@ class Detector:
 
     def audio_trigger(self, wall_ts: float, z: float):
         """Sustained loud audio. Only fires a spike when chat cannot (no chat reader, or chat is silent/down)."""
-        if self.chat_alive():
+        if self.chat_alive() or self._stop.is_set():        # a stream that was taken away: its last sound could start a clip of the next recorder
             return
         with self.lock:
             if wall_ts - self.last_spike_ts < self.c.cooldown_seconds:
@@ -192,6 +192,8 @@ class Detector:
     def sound_trigger(self, wall_ts: float, z: float, kind: str = "laughter"):
         """A laughter, scream or cheer far above this stream's own baseline (clipper.brain.SoundMonitor). Fires even while
         chat is alive, shares the cooldown with chat and loudness spikes so one moment is one candidate."""
+        if self._stop.is_set():
+            return
         with self.lock:
             if wall_ts - self.last_spike_ts < self.c.cooldown_seconds:
                 return

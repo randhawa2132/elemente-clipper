@@ -532,13 +532,12 @@ def ffmpeg_slot(what: str = "ffmpeg"):
         return
     d = _slot_dir()
     d.mkdir(parents=True, exist_ok=True)
-    fds = []
-    for i in range(FFMPEG_PARALLEL):
-        fds.append(os.open(str(d / f"slot{i}.lock"), os.O_RDWR | os.O_CREAT, 0o644))
-    held = None
+    fds, held = [], None
     t0 = time.time()
     warned = False
     try:
+        for i in range(FFMPEG_PARALLEL):
+            fds.append(os.open(str(d / f"slot{i}.lock"), os.O_RDWR | os.O_CREAT, 0o644))
         while held is None:
             for fd in fds:
                 try:

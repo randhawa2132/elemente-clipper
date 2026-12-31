@@ -1,12 +1,14 @@
 """Progress reporting: desktop notifications (macOS, Windows, Linux), run counters, AI health, status.json, hourly summary."""
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -159,10 +161,12 @@ def _open_line(url: str) -> bool:
     """http to a server outside the home network: everybody on the way could read the topic and the messages."""
     p = urlsplit(url)
     host = (p.hostname or "").rstrip(".")
+    with contextlib.suppress(OSError):
+        host = socket.inet_ntoa(socket.inet_aton(host))         # http://134744072 is 8.8.8.8
     try:
         far = ipaddress.ip_address(host).is_global
     except ValueError:
-        far = "." in host and not host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost"))
+        far = "." in host and not host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost", ".ts.net"))
     return p.scheme == "http" and far
 
 

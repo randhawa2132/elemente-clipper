@@ -325,7 +325,7 @@ def phrase_rx(phrases) -> re.Pattern:
     """Finds any phrase as whole words, however it is joined ("carry minati", "CarryMinati", "#carry_minati"), in Latin
     or Hindi script. No phrases = matches nothing."""
     parts = [r"[\s_-]*".join(re.escape(w) for w in re.split(r"[\s_-]+", str(p).strip())) for p in phrases or [] if str(p).strip()]
-    edge = r"[A-Za-z0-9\u0900-\u097F]"
+    edge = r"[A-Za-z0-9\u00C0-\u024F\u0900-\u097F]"
     return re.compile(rf"(?<!{edge})(?:{'|'.join(parts)})(?!{edge})" if parts else r"(?!x)x", re.I)
 
 

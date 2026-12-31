@@ -413,9 +413,12 @@ def validate_segments(items, part_len: float, lo: float = SEG_MIN_S, hi: float =
             continue
         if s != s or e != e or sc != sc:
             continue
-        if s < -0.5 or e > part_len + 0.5 or not (lo <= e - s <= hi):
+        if s < -0.5 or e > part_len + 0.5:
             continue
-        ok.append({"start": round(max(0.0, s), 2), "end": round(min(part_len, e), 2), "score": round(max(0.0, min(10.0, sc)), 1),
+        s, e = round(max(0.0, s), 2), round(min(part_len, e), 2)
+        if not lo <= round(e - s, 2) <= hi:
+            continue
+        ok.append({"start": s, "end": e, "score": round(max(0.0, min(10.0, sc)), 1),
                    "hook": strip_profanity(re.sub(r"\s+", " ", str(it.get("hook") or "")).strip())[:120],
                    "why": strip_profanity(re.sub(r"\s+", " ", str(it.get("why") or "")).strip())[:240]})
     return dedupe_segments(ok)

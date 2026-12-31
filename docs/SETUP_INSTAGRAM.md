@@ -17,7 +17,7 @@ The clipper needs two permissions, and one more if you want it to read the resul
 | Publish content | `instagram_business_content_publish` | `instagram_content_publish` |
 | Read insights for your own posts (optional) | `instagram_manage_insights` | `instagram_manage_insights` |
 
-Meta uses different permission names depending on which login type your app uses, and sometimes lists both. Pick the ones your setup screen shows. Facebook login also needs `pages_show_list` and `pages_read_engagement`, and a Facebook Page linked to the Instagram account. Skip ad and messaging permissions: the clipper does not use them.
+Meta uses different permission names depending on which login type your app uses, and sometimes lists both. Pick the ones your setup screen shows. The clipper asks Meta at `graph.facebook.com`, so a token that is only for Instagram login (`graph.instagram.com`) does not work: then use Facebook login. Facebook login also needs `pages_show_list` and `pages_read_engagement`, and a Facebook Page linked to the Instagram account. Skip ad and messaging permissions: the clipper does not use them.
 
 ## Steps (unified login, recommended)
 
@@ -26,7 +26,7 @@ Meta uses different permission names depending on which login type your app uses
 3. Use that configuration. If the page asks for a redirect URL, enter any https address you own. The clipper does not use a login button.
 4. Under Generate access tokens, add your Instagram account as an Instagram tester. Accept the invite on Instagram on the web: Settings > Website permissions > Apps and websites > Tester invites.
 5. Press Generate token next to the account and finish the login. The token is shown once. Copy it.
-6. In the clipper, open Settings > Accounts > Connect Instagram, paste the token, and save. It is checked against Meta and stored in your operating system keychain. The page never shows it again. Never paste it in an issue or a chat.
+6. In the clipper, open Settings > Accounts > Connect Instagram, paste the token, and save. It is checked against Meta and stored in your operating system keychain, or in a file only you can read under `data/secrets` when there is no keychain. Never share that folder. The page never shows it again. Never paste it in an issue or a chat.
 7. Skip the webhooks section. Posting does not need it.
 8. Press Add next to your account on the Accounts page, then Test. You can also run `python -m clipper ig-check`. It prints the account, the token expiry and your publishing quota.
 9. Post one clip by hand from the review page, or with `python -m clipper post-ig <clip id>`. If it looks right, you can set the account to Auto. Auto posting follows the per-account limits, spacing, quiet hours and minimum score you set.

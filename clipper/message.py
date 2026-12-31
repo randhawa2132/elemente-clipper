@@ -348,7 +348,7 @@ def place(size: tuple[int, int], top_h: int, faces, crops=(), cap_h: int = 200, 
         return not any(b > y0 and t < y1 and r > x0 and l < x1 for l, t, r, b in faces)
     if top_h >= cutter.H:
         for low in range(1370, 1000, -60):              # under the face; the title of the Short begins at about 1,600
-            if free(low - h, low + 14 + cap_h, w):
+            if free(low - h, low, w) and free(low, low + 14 + cap_h, 960):
                 return {"y": low - h, "cap_y": low + 14 + cap_h // 2, "cap_w": 960}
         usual = cutter.caption_y(top_h)
         for y in (170, 230):                            # above the face, captions where they always are
@@ -384,7 +384,7 @@ def turn(store, cid: str, streamer: str) -> str:
             last = c.execute("SELECT side FROM message_turns WHERE streamer=? AND state!='void' ORDER BY rowid DESC LIMIT 1", (streamer,)).fetchone()
             n = dict(c.execute("SELECT side, COUNT(*) FROM message_turns WHERE state!='void' GROUP BY side").fetchall())
             side = row[0] if row else {"with": "without", "without": "with"}[last[0]] if last else "with" if n.get("with", 0) <= n.get("without", 0) else "without"
-            c.execute("INSERT OR IGNORE INTO message_turns(clip_id, streamer, side, created_wall) VALUES(?,?,?,?)", (cid, streamer, side, time.time()))
+            c.execute("INSERT INTO message_turns(clip_id, streamer, side, created_wall) VALUES(?,?,?,?) ON CONFLICT(clip_id) DO UPDATE SET state='open' WHERE state='void'", (cid, streamer, side, time.time()))
             c.commit()
             return side
         finally:
@@ -416,8 +416,8 @@ def plan(cfg, store, cid: str, ctx: dict, src, ss: float, dur: float, found: dic
         return {"side": "", "why": f"{type(e).__name__}: {e}"[:200]}
 
 
-def turned(store, cid: str, side: str, shown: bool) -> None:
-    """After the render. A clip whose card got lost on the way does not count."""
+def turned(store, cid: str, side: str, shown: bool | None) -> None:
+    """After the render. A clip whose card got lost on the way does not count, nor one that was not made (None)."""
     store._run("UPDATE message_turns SET state=? WHERE clip_id=?", ("done" if shown == (side == "with") else "void", cid))
 
 

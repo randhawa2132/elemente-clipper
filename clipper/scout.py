@@ -410,7 +410,8 @@ def _weak(cfg, store, rows, st, bud, key: str, now: float) -> list[tuple[int, di
     """[(order, row, why)], surest first. Only rows that may be touched, only with enough evidence."""
     aud, clips, out = audience.current(cfg), store.list(), []
     from . import levels
-    usable, paused = _usable(clips, now), levels.rules(store, aud["id"])["pause"]
+    usable = _usable(clips, now)
+    paused = {k for r in levels._rows(store, "state='kept' AND level=4") if r["aud"] == aud["id"] for k in r["detail"].get("pause") or []}       # not while it is only tried
     judged = [(r, C.entry_key(r)) for r in _on(rows) if not r.get("star") and (r.get("keep_until") or 0) < now]
     old = {k for _r, k in judged if st["since"].get(k, now) < now - JUDGE_AFTER * DAY}
     views = _few_views(clips, bud, key, now) if old else {}

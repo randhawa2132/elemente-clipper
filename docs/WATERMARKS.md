@@ -6,6 +6,8 @@ A watermark is a short line of text burned into the clip at the moment it is pos
 
 - The watermark is applied at post time, per account. The master clip file is never changed.
 - For each post the clipper renders a copy of the clip with the text and uploads that copy. The copy is cached next to the clip in a `wm` folder, so posting the same clip again with the same settings does not render it twice.
+- When the copy cannot be made, the clip is posted without a watermark, so a post is never lost for that.
+- Downloads from the review page get the default text, when one is set. Without a default text they stay clean.
 - Because it is applied per account, the same clip can carry one name on YouTube and another on Instagram.
 
 ## Settings
@@ -15,7 +17,7 @@ Open Settings > Watermark. The same keys exist in `config.toml` under `[watermar
 | Setting | Meaning |
 |---|---|
 | Enabled | Turns watermarking on or off. It is off by default. |
-| Text | The default text for accounts without their own. Empty means use the account handle. |
+| Text | For accounts that have no text of their own, none for their platform and no handle. Also used for downloads. |
 | YouTube text, Instagram text | Text for every account of that platform that has no text of its own. |
 | Style | `drift` moves slowly around a point a little below the middle, `center` stays fixed there, `low` sits lower. |
 | Opacity | 0.1 to 0.6. |

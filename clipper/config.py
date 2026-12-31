@@ -244,7 +244,7 @@ def _merge(base: dict, over: dict) -> dict:
 #   data/settings.json  nested overrides merged over config.toml (dicts merge, lists replace)
 # CLIPPER_DATA_DIR points the whole data folder somewhere else (tests); default is <project>/data.
 log = logging.getLogger("clipper.config")
-SECTIONS = ("record", "chat", "detect", "clip", "captions", "ai", "seo", "niche", "senses", "watermark", "youtube", "notify", "audio", "gameplay", "storage", "instagram", "trends", "scout", "security")
+SECTIONS = ("record", "chat", "detect", "clip", "captions", "ai", "seo", "niche", "senses", "watermark", "youtube", "notify", "audio", "gameplay", "storage", "instagram", "trends", "scout", "story", "security")
 STREAMS_FILE, SETTINGS_FILE = "streams.json", "settings.json"
 KNOWN_PLATFORMS = ("twitch", "youtube", "kick")
 
@@ -471,7 +471,8 @@ def _del_path(d: dict, path: str) -> None:
 
 
 def read_settings_overrides(strict: bool = False) -> dict:
-    return _read_override(settings_path(), dict, strict) or {}
+    d = _read_override(settings_path(), dict, strict) or {}
+    return {k: v for k, v in d.items() if k not in SECTIONS or isinstance(v, dict)}         # {"clip": null} would take the place of the whole section
 
 
 def _sanitize_settings(d: dict) -> dict:

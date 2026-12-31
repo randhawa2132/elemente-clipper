@@ -29,7 +29,7 @@ from . import ai as aimod
 from . import audience, captions as caps, check as finished, crash, cutter, hinglish, languages, names, niches, posting, senses, series, trends
 from . import platform_utils as pu
 from .clean import near, strip_profanity
-from .store import may_be_there
+from .store import KEPT, may_be_there
 
 log = logging.getLogger("clipper.story")
 FPS = cutter.FPS
@@ -624,6 +624,11 @@ def _question_ok(cfg, st: dict) -> bool:
             and all(re.search(rf"(?<!\d){n}(?!\d)", seen) for n in re.findall(r"\d+", q)))
 
 
+def _undo(store, ids, why: str) -> None:
+    """The finished parts of a series that is not complete. "failed" = make_parts may make them again."""
+    store._run(f"UPDATE clips SET status='failed', error=? WHERE id IN ({','.join('?' * len(ids))}) AND status='pending' AND NOT {KEPT}", (LOST + why, *ids))
+
+
 def make_parts(cfg, store, st: dict, extra_cols: dict | None = None) -> list[dict] | None:
     """Make every part of a story in parts. [] when one of them is not good: then none stays. None when they are there already."""
     ids, key = _part_ids(st), st["parts"][0]["w"]["ctx"]["key"]
@@ -634,7 +639,7 @@ def make_parts(cfg, store, st: dict, extra_cols: dict | None = None) -> list[dic
         return []
     for i, p in zip(ids, st["parts"]):       # all moments are taken until the last part is stored
         _making[i] = {"id": i, "key": posting.streamer_key({"stream_key": key}), "spans": [(p["a"], p["b"])], "out": True}
-    made, why, stopped = [], "it did not pass", False
+    made, why, lost = [], "it did not pass", None
     try:
         for k, i in enumerate(ids, 1):
             d = make(cfg, store, st, extra_cols, part=k, way=_same_look(store, made[0]) if made else {})
@@ -643,13 +648,14 @@ def make_parts(cfg, store, st: dict, extra_cols: dict | None = None) -> list[dic
                 break
             made.append(d)
     except Exception as e:  # noqa: BLE001
-        why, stopped = str(e)[:200], isinstance(e, cutter.ShutdownInterrupt)
+        why, lost = str(e)[:200], e if isinstance(e, (cutter.ShutdownInterrupt, cutter.NoAnswer)) else None
     finally:
         for i in ids:
             _making.pop(i, None)
-        if len(made) < len(ids) and (stopped or _stop.is_set()):       # not the fault of the story: all parts are made again after the restart
-            store._run(f"UPDATE clips SET status='failed', error=? WHERE id IN ({','.join('?' * len(ids))}) AND status='pending'", (LOST + "Clipper was stopped while it made the parts.", *ids))
-            raise cutter.ShutdownInterrupt(why)
+        if len(made) < len(ids) and (lost or _stop.is_set()):       # not the fault of the story: all parts are made again later
+            _undo(store, ids, "The AI did not answer while the parts were made." if isinstance(lost, cutter.NoAnswer) else "Clipper was stopped while it made the parts.")
+            settle(store)
+            raise lost or cutter.ShutdownInterrupt(why)
         if len(made) < len(ids):
             store._run(f"UPDATE clips SET status='rejected', error=? WHERE id IN ({','.join('?' * len(ids))}) AND status='pending'", (f"{LOST}Part {len(made) + 1}: {why}"[:400], *ids))
             store._run("UPDATE clips SET error=? WHERE id=? AND status='rejected'", (f"This part was not good: {why}"[:400], ids[len(made)]))      # a real no: settle never brings it back
@@ -751,7 +757,7 @@ def make(cfg, store, st: dict, extra_cols: dict | None = None, part: int = 0, wa
                    note={"story": {"link": st["link"], "thread": st["thread"], "why": st["why"],
                                    "parts": [{"clip": p["w"]["id"], "at": round(p["a"], 2), "dur": round(p["dur"], 3), "line": p["line"]} for p in real],
                                    **({"series": {"ids": _part_ids(st), "n": part, "gap": 4 * 3600.0, "question": st["series"]["question"], "text": reads}} if part else {})}},
-                   extra_cols=extra_cols or {}, story_check=still_good)
+                   extra_cols=extra_cols or {}, story_check=still_good, ai_wait=True)
         if part:
             ctx.update(way=way or {}, clear=(shown[0], shown[1] - shown[0]),
                        tag=caps.render_png(series.name(reads, part).upper(), caps.load_font(cfg.captions.font, 60), caps.YELLOW, work / "part.png"))
@@ -769,7 +775,7 @@ def make(cfg, store, st: dict, extra_cols: dict | None = None, part: int = 0, wa
 
 # ---------------------------------------------------------------- one look at a stream
 def look(cfg, store, windows: list[dict], extra_cols: dict | None = None) -> list[dict]:
-    """Read a stream's windows once and make what is really a story. Raises only when the AI cannot be reached."""
+    """Read a stream's windows once and make what is really a story. Raises only when the AI gives no answer, or when Clipper stops."""
     now = time.time()
     room = left_today(cfg, store, now)
     windows = [w for w in windows if w]
@@ -789,9 +795,9 @@ def look(cfg, store, windows: list[dict], extra_cols: dict | None = None) -> lis
     reply = aimod.run_claude(cfg, prompt(rows, ctx["display_name"], ctx.get("stream_title") or "", note), raw=True)
     good, bad = check(parse(reply), rows, ctx["display_name"])
     log.info("%s: %d windows read, %d stories%s", key, len(windows), len(good), f" (not used: {'; '.join(bad)})" if bad else "")
-    made = []
+    made, lost = [], None
     for st in good:
-        if len(made) >= room:
+        if len(made) >= room or lost and not lost.this_clip:
             break
         some = []
         try:
@@ -803,12 +809,16 @@ def look(cfg, store, windows: list[dict], extra_cols: dict | None = None) -> lis
                 some = [make(cfg, store, st, extra_cols)]
         except cutter.ShutdownInterrupt:
             raise
+        except cutter.NoAnswer as e:            # not a no: this one is made later, the next one can go well now
+            lost = e
         except Exception as e:  # noqa: BLE001     the single clips are still there
             log.warning("%s: no story, the single clips stay: %s", key, str(e)[:300])
         some = [d for d in some or [] if d]
         if not some and _stop.is_set():         # the stop ends ffmpeg too: nothing is wrong with the story
             raise cutter.ShutdownInterrupt("Clipper stops")
         made += some
+    if lost:
+        raise lost
     return made
 
 
@@ -821,7 +831,7 @@ def from_vod(cfg, store, job_id: str, video: Path, base: float) -> int:
         windows = [load_window(cfg, c["id"], video, base=base) for c in store.list_vod(job_id) if not _is_story(c["id"])]
         return len(look(cfg, store, windows, {"origin": "vod", "vod_job": job_id}))
     except Exception as e:  # noqa: BLE001
-        if isinstance(e, cutter.ShutdownInterrupt) or cutter._stopping(e) or _stop.is_set():
+        if isinstance(e, cutter.ShutdownInterrupt) or _stop.is_set():
             from . import vod           # it imports this module
             raise vod.Stopped(str(e)) from e
         log.warning("%s: no story from this past stream: %s", job_id, str(e)[:300])
@@ -874,6 +884,9 @@ def clean(cfg, store) -> None:
             shutil.rmtree(d, ignore_errors=True)
         elif (d / "work").exists():
             shutil.rmtree(d / "work", ignore_errors=True)
+    for ids in {tuple(json.loads(r["series"])["ids"]) for r in _rows(store, time.time()) if r["series"]}:
+        if not {*ids} & {*_making} and not all(store.get(i) for i in ids):         # its seconds are free again for the next look
+            _undo(store, ids, "Clipper was stopped while it made the parts.")
 
 
 def tick(cfg, store, now: float | None = None) -> None:
@@ -895,16 +908,19 @@ def tick(cfg, store, now: float | None = None) -> None:
         if now - seen["at"] < 1800 or not (over or len(new) >= NEW_WINDOWS) or left_today(cfg, store, now) < 1:
             continue
         crashes = seen.get("crashes", 0) + crash.was(cfg, seen.get("busy"))
-        seen = {"read": seen["read"], "at": now, "crashes": crashes}
+        seen = {"read": seen["read"], "at": now, "crashes": crashes, "tries": seen.get("tries", 0)}
         (d / "seen.json").write_text(json.dumps({**seen, "busy": os.getpid()}))       # a crash or a dead AI is not tried every minute
         if new and crashes >= crash.TIMES:
             log.warning("%s: the moments of this stream stopped Clipper three times: no story from them", d.parent.name)
         elif new:
             try:
                 look(cfg, store, [load_window(cfg, f.stem.rpartition("@")[0], f, float(f.stem.rpartition("@")[2])) for f in files])
-            except Exception:                   # no answer of the AI: not the fault of these moments
+            except Exception as e:              # no answer of the AI: not the fault of these moments, unless it answers everything else
+                seen["tries"] += bool(getattr(e, "this_clip", False))
                 (d / "seen.json").write_text(json.dumps(seen))
-                raise
+                if seen["tries"] < 3:
+                    raise
+                log.warning("%s: no usable answer 3 times, no story from these moments: %s", d.parent.name, str(e)[:200])
         if over:
             shutil.rmtree(d, ignore_errors=True)
         else:

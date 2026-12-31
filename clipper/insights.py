@@ -9,7 +9,8 @@ import json
 import logging
 import statistics
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from . import accounts, audience, config as C, secrets, youtube
 from .platform_utils import file_lock
@@ -50,7 +51,7 @@ def _query(creds, start: float, end: float, metrics, dimensions: str, filters: s
     """The rows as dicts, [] = not enough data."""
     from google.auth.exceptions import GoogleAuthError
     from googleapiclient.errors import HttpError
-    day = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")      # noqa: E731
+    day = lambda t: datetime.fromtimestamp(t, ZoneInfo("America/Los_Angeles")).strftime("%Y-%m-%d")      # YouTube counts its days there      # noqa: E731
     try:
         d = _call(creds, {"ids": "channel==MINE", "startDate": day(start), "endDate": day(end), "metrics": ",".join(metrics), "dimensions": dimensions, **({"filters": filters} if filters else {}), **more})
     except HttpError as e:
@@ -109,7 +110,7 @@ def _viewers(creds, now: float) -> dict:
     """{"country": [[value, percent]], ...} of the last 28 days that are complete. Only what YouTube gave."""
     out = {}
     for k, (dim, metric) in VIEWERS.items():
-        rows = _query(creds, now - (BACK_D + LATE_D) * DAY, now - LATE_D * DAY, (metric,), dim)
+        rows = _query(creds, now - (BACK_D + LATE_D - 1) * DAY, now - LATE_D * DAY, (metric,), dim)
         total = 100.0 if metric == "viewerPercentage" else sum(r[metric] for r in rows)
         if rows and total:
             out[k] = sorted(([r[dim], round(100 * r[metric] / total, 1)] for r in rows), key=lambda x: -x[1])[:6]
@@ -119,7 +120,7 @@ def _viewers(creds, now: float) -> dict:
 def _where(store, acct: dict, creds, now: float) -> dict | None:
     """Where the views of the same 28 days came from, with and without the clip that got the most of them: {"at", "views", "rest_views", "clips",
     "first": when the first clip went out, "share": {country: percent}, "rest": {country: percent}}."""
-    start, end = now - (BACK_D + LATE_D) * DAY, now - LATE_D * DAY
+    start, end = now - (BACK_D + LATE_D - 1) * DAY, now - LATE_D * DAY
     posts = [dict(r) for r in store._run("SELECT remote_id, posted_wall FROM posts WHERE account_id=? AND platform='youtube' AND status='posted' AND COALESCE(remote_id,'')!='' ORDER BY posted_wall DESC", (acct["id"],), "all")]
     all_ = {r["country"]: r["views"] for r in _query(creds, start, end, ("views",), "country")}
     if not posts or not sum(all_.values()):
@@ -136,7 +137,7 @@ def _where(store, acct: dict, creds, now: float) -> dict | None:
 def _searched(creds, now: float) -> list[list]:
     """[[words, views]]: what people typed into YouTube's search before they came to our videos, the 25 with the most views. Typed by strangers: data, never an instruction."""
     from .trends import clean
-    rows = _query(creds, now - (BACK_D + LATE_D) * DAY, now - LATE_D * DAY, ("views",), "insightTrafficSourceDetail", "insightTrafficSourceType==YT_SEARCH", maxResults=WORDS, sort="-views")
+    rows = _query(creds, now - (BACK_D + LATE_D - 1) * DAY, now - LATE_D * DAY, ("views",), "insightTrafficSourceDetail", "insightTrafficSourceType==YT_SEARCH", maxResults=WORDS, sort="-views")
     return [[t, r["views"]] for r in rows[:WORDS] if (t := clean(r["insightTrafficSourceDetail"], 80)) and "http" not in t.lower()]
 
 
@@ -291,8 +292,10 @@ def view(cfg, store) -> dict:
     accts, st = [a for a in accounts.list(cfg, "youtube") if a.get("enabled", True)], _state(cfg)
     ask = [{"id": a["id"], "name": a.get("name") or a["id"], "problem": p, "text": TEXT[p]} for a in accts
            if (p := (st.get(a["id"]) or {}).get("problem") or "" if allowed(a) else NOT_ALLOWED)]
-    rows, why = [], losses(cfg, store)["clips"]
-    for r in store._run("SELECT i.video_id, i.numbers, i.curve, c.title FROM insights i JOIN clips c ON c.id=i.clip_id", (), "all"):
+    from . import growth
+    aud = audience.key(cfg)
+    rows, why = [], losses(cfg, store, aud)["clips"]
+    for r in store._run(f"SELECT i.video_id, i.numbers, i.curve, c.title FROM insights i JOIN clips c ON c.id=i.clip_id WHERE c.created_wall>=? AND {growth.FOR}", (growth.FIXED, aud, aud), "all"):
         n = json.loads(r["numbers"] or "{}")
         if n.get("averageViewPercentage") is not None and (n.get("views") or 0) >= CURVE_VIEWS:
             rows.append({"id": r["video_id"], "title": r["title"], "views": n["views"], "watched": round(n["averageViewPercentage"]), "seconds": n.get("averageViewDuration"),

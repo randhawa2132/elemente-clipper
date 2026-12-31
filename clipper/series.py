@@ -88,8 +88,8 @@ def follow_by_hand(store, clip: dict, account_id: str) -> None:
     """The user posted part 1: the others follow by themselves, also when the account is on Manual."""
     s = of(clip)
     for i in s["ids"][s["n"]:] if s else []:
-        to = str((store.get(i) or {}).get("auto_post") or "").split()
-        store._run("UPDATE clips SET auto_post=? WHERE id=? AND status='pending'", (" ".join(dict.fromkeys([*to, account_id])), i))
+        store._run("UPDATE clips SET auto_post=TRIM(COALESCE(auto_post,'')||' '||?) WHERE id=? AND status='pending' "
+                   "AND INSTR(' '||COALESCE(auto_post,'')||' ', ' '||?||' ')=0", (account_id, i, account_id))         # one step: two accounts can do it at once
 
 
 def measured(store) -> dict:

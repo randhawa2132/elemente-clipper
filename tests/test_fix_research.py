@@ -201,6 +201,8 @@ def test_a_paused_streamer_makes_room_for_a_new_one(w, monkeypatch):      # noqa
     monkeypatch.setattr(scout, "_few_views", lambda *a: {})
     rows = [{"url": f"https://www.youtube.com/@s{i}", "name": f"s{i}", "enabled": True, "by": "auto"} for i in range(3)]
     levels._put(w.cfg, w.store, w.now, 4, "streamers", "x", pause=[C.entry_key(rows[1])])
+    assert not scout._weak(w.cfg, w.store, rows, {"since": {}}, None, "", w.now), "while it is only tried nobody leaves"
+    w.store._run("UPDATE changes SET state='kept'")
     assert [r["name"] for _n, r, _why in scout._weak(w.cfg, w.store, rows, {"since": {}}, None, "", w.now)] == ["s1"]
 
 
@@ -216,3 +218,39 @@ def test_what_was_found_stays_when_the_next_run_fails(cfg, monkeypatch):
     monkeypatch.setattr(trends, "_gather", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no internet")))
     after = r.run()
     assert found and after["status"] == "error" and trends.load_latest(cfg)["winners"] == found
+
+
+def test_the_watch_numbers_on_the_page_are_those_of_the_chosen_viewers_after_the_repair(numbers, cfg, monkeypatch):      # noqa: F811
+    monkeypatch.setattr(growth, "FIXED", 0.0)
+    insights.daily(cfg, numbers.store, numbers.now)
+    n = insights.view(cfg, numbers.store)["n"]
+    numbers.store._run("UPDATE clips SET audience='aud-ca' WHERE id=(SELECT clip_id FROM insights LIMIT 1)")
+    assert n > 2 and insights.view(cfg, numbers.store)["n"] == n - 1
+    monkeypatch.setattr(growth, "FIXED", numbers.now)
+    assert insights.view(cfg, numbers.store)["n"] == 0
+
+
+def test_days_are_those_of_youtube_and_four_weeks_are_28(monkeypatch):
+    asked = []
+    monkeypatch.setattr(insights, "_call", lambda c, p: asked.append(p) or {"columnHeaders": [], "rows": []})
+    one_in_the_morning = 1796864400.0       # 10 December 2026, 01:00 UTC: still the 9th at YouTube
+    insights._query("c", one_in_the_morning, one_in_the_morning, ("views",), "country")
+    assert asked[0]["startDate"] == "2026-12-09"
+    insights._viewers("c", one_in_the_morning)
+    from datetime import date
+    a, b = (date.fromisoformat(asked[-1][k]) for k in ("startDate", "endDate"))
+    assert (b - a).days + 1 == insights.BACK_D == 28
+
+
+def test_spanish_titles_count_as_spanish_next_to_english():
+    assert audience.form_of("Qué locura, no puedo creer lo que hizo mi hermano", ["english", "spanish"]) == "spanish"
+    assert audience.form_of("He could not believe what his brother did", ["english", "spanish"]) == "english"
+
+
+def test_english_winners_stay_when_a_second_language_is_added():
+    it = {"lang": "en", "title": "He could not believe what his brother did", "description": "funny stream moment"}
+    assert audience.reads(it, ["en"]) and audience.reads(it, ["en", "fr"]) and not audience.reads(it, ["fr", "en"])
+
+
+def test_a_name_is_not_found_inside_a_spanish_word():
+    assert not niches.phrase_rx(["Ana"]).search("hasta mañana") and niches.phrase_rx(["Ana"]).search("Ana y Luis")

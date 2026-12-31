@@ -789,9 +789,10 @@ def _set_if_absent(name: str, value: str) -> bool:
 def migrate_if_needed(cfg, store=None) -> dict | None:
     """Once, when accounts.json is missing: build it from config.toml + the old token files, COPY secrets into the
     secret store (the files stay where they are) and backfill the posts table. Returns the migration note or None."""
-    if exists(cfg):
-        return None
     from .store import Store
+    if exists(cfg):
+        note = _read(cfg).get("migration")
+        return _old_posts(cfg, store or Store(cfg.db_path)) if isinstance(note, dict) and "posts_backfilled" not in note else None      # cut off in between
     with _FileLock(cfg):
         if exists(cfg):
             return None
@@ -864,10 +865,14 @@ def migrate_if_needed(cfg, store=None) -> dict | None:
                              "files_safe_to_delete_after_check": sorted(set(used))}
         # the registry is written last: a crash before this line simply re-runs the (idempotent) migration
         save(cfg, data)
+    log.info("accounts migrated: %d accounts, %d connections", len(data["accounts"]), len(data["connections"]))
+    return _old_posts(cfg, store)
+
+
+def _old_posts(cfg, store) -> dict | None:
     counts = backfill_legacy_posts(cfg, store)
     def note(dd):
         dd["migration"]["posts_backfilled"] = counts
     _mutate(cfg, note)
-    log.info("accounts migrated: %d accounts, %d connections, posts backfilled %s",
-             len(data["accounts"]), len(data["connections"]), counts)
+    log.info("posts backfilled %s", counts)
     return load(cfg).get("migration")

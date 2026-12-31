@@ -16,10 +16,15 @@ import pytest
 
 import clipper
 from clipper import __main__ as main
-from clipper import accounts, crash, doctor, export, growth, instagram, janitor, makers, notify, posting, review, secrets, storage, watermark, youtube
+from clipper import accounts, audience, crash, doctor, export, growth, instagram, janitor, makers, notify, posting, review, secrets, series, setups, setups_page, storage, watermark, youtube
+from clipper import platform_utils as pu
 from clipper import config as C
 from clipper.store import Store
+from test_insights import google, signin      # noqa: F401  (fixture)
 from test_pace import DAY, HOUR, START, World, supply
+from test_series import parts
+from test_setups import build
+from test_setups import world as viewers      # noqa: F401  (fixture)
 from test_workflow import api, flush, ntfy, ok      # noqa: F401  (fixtures)
 
 SCOPES = youtube.SCOPES_SIGNIN
@@ -230,7 +235,7 @@ def test_a_clip_is_only_marked_as_asked_when_the_message_was_taken(cfg, w, ntfy,
 
 
 @pytest.mark.parametrize("url, fine", [("http://10.0.0.224:8090", True), ("http://192.168.1.5", True), ("http://ntfy.local:80", True), ("http://ntfy:8090", True), ("http://[fd00::1]:80", True),
-                                       ("https://ntfy.sh", True), ("http://ntfy.sh", False), ("http://8.8.8.8", False)])
+                                       ("https://ntfy.sh", True), ("http://ntfy.sh", False), ("http://8.8.8.8", False), ("http://134744072:8090", False), ("http://167772384:8090", True)])
 def test_messages_leave_the_home_network_only_with_https(cfg, url, fine):
     if fine:
         assert notify.phone_set(cfg, True, url)["url"] == url
@@ -547,3 +552,166 @@ def test_a_refused_channel_is_not_called_a_missing_sign_in(cfg, w):
 def test_every_button_that_calls_the_server_names_its_action():
     assert 'e.target.closest("button.b[data-a]")' in review.PAGE      # "Next clip" has no action
     assert "slice(0,300)" not in review.PAGE and re.search(r"drafts\.set\(", review.PAGE)
+
+
+# ---------------------------------------------------------------- the second look of CodeRabbit
+def test_a_change_of_the_story_settings_is_read_again(cfg):
+    C.write_json_atomic(C.settings_path(), {"story": {"per_day": 0}})
+    assert cfg.story.per_day
+    C.refresh(cfg)
+    assert cfg.story.per_day == 0
+
+
+@pytest.mark.parametrize("bad", [None, [], 3])
+def test_an_empty_section_in_the_settings_does_not_stop_the_start(cfg, bad):
+    C.write_json_atomic(C.settings_path(), {"clip": bad, "storage": bad, "ai": {"min_score": 6}})
+    got = C.load(cfg.path)
+    assert got.clip.min_seconds == cfg.clip.min_seconds and got.storage.__dict__ == cfg.storage.__dict__ and got.ai.min_score == 6
+    C.update_settings({"clip": {"min_seconds": 12}})
+    assert C.read_settings_overrides() == {"clip": {"min_seconds": 12}, "ai": {"min_score": 6}}
+
+
+def test_an_unreadable_sign_in_is_said_and_costs_no_clip(cfg):
+    accounts.add_youtube(cfg, name="A", account_id="yt-a", credentials_json="{}")
+    secrets._fname("youtube:yt-a").write_bytes(b"\xff\xfe")
+    assert accounts.state(cfg, accounts.get(cfg, "yt-a")) == "not_connected" and not secrets.has("youtube:yt-a")
+    with pytest.raises(secrets.SecretError, match="data/secrets"):
+        secrets.get("youtube:yt-a")
+    with pytest.raises(youtube.NotReached):
+        youtube.credentials_for(cfg, accounts.get(cfg, "yt-a"))
+
+
+def test_a_repaired_file_is_copied_the_same_day(cfg, monkeypatch):
+    monkeypatch.setattr(notify, "send", lambda *a, **k: None)
+    now = time.mktime((2026, 12, 31, 12, 0, 0, 0, 0, -1))
+    j = janitor.Janitor(cfg, Store(cfg.db_path), threading.Event())
+    C.settings_path().write_text("{")
+    j.backup(now)
+    day, = (cfg.data_dir / "backups").iterdir()
+    assert (day / "settings.json.damaged").exists() and janitor.backup_trouble(cfg)
+    C.settings_path().write_text('{"ai": {"min_score": 6}}')
+    j.backup(now + 60)
+    assert not (day / "settings.json").exists(), "once an hour"
+    j.backup(now + HOUR + 1)
+    assert "6" in (day / "settings.json").read_text() and not (day / "settings.json.damaged").exists() and not janitor.backup_trouble(cfg)
+    made = []
+    monkeypatch.setattr(janitor, "make_backup", lambda *a: made.append(1))
+    j.backup(now + 3 * HOUR)
+    assert not made
+
+
+def test_a_queued_post_taken_back_at_the_last_moment_stays_back(cfg, w, monkeypatch):
+    c = w.clip()
+    accounts.update(cfg, "yt-a", {"mode": "manual"})
+    w.store.queue_post(c, "yt-a", "youtube")
+    claim = w.store.claim_post
+
+    def late(*a, **k):
+        w.now += 1
+        posting.set_stopped(cfg, w.store, True)
+        posting.set_stopped(cfg, w.store, False)
+        return claim(*a, **k)
+    monkeypatch.setattr(w.store, "claim_post", late)
+    w.worker.tick()
+    p = w.store.get_post(c, "yt-a")
+    assert not w.sent and (p["status"], p["error"]) == ("failed", posting.TAKEN_BACK)
+    assert claim(c, "yt-a", "youtube", True), "pressed again"
+
+
+def test_who_waited_for_the_upload_lock_holds_the_one_that_others_see(cfg):
+    waits, has, end = threading.Event(), threading.Event(), threading.Event()
+
+    def second():
+        waits.set()
+        with posting._uploading(cfg, "c", "yt-a"):
+            has.set()
+            end.wait(10)
+    t = threading.Thread(target=second)
+    with posting._uploading(cfg, "c", "yt-a"):
+        t.start()
+        waits.wait(5)
+        time.sleep(0.3)
+    assert has.wait(5)
+    try:
+        with pytest.raises(pu.LockBusy), pu.file_lock(posting._upload_file(cfg, "c", "yt-a"), blocking=False):
+            pass
+    finally:
+        end.set()
+        t.join(5)
+
+
+def test_old_posts_are_taken_over_after_a_cut_in_between(cfg, w, monkeypatch):
+    c = w.clip(status="uploaded")
+    w.store._run("UPDATE clips SET video_id='v', url='u', uploaded_wall=? WHERE id=?", (w.now - HOUR, c))
+    with accounts._FileLock(cfg):
+        accounts.save(cfg, {**accounts.load(cfg), "migration": {"at": "x"}})
+    assert not w.store.posts_since("yt-a", w.now - DAY)
+    assert accounts.migrate_if_needed(cfg, w.store)["posts_backfilled"]["youtube"] == 1
+    assert w.store.posts_since("yt-a", w.now - DAY) == 1 and accounts.migrate_if_needed(cfg, w.store) is None
+
+
+@pytest.mark.parametrize("change", ["stay", "other"])
+def test_the_last_choice_of_viewers_wins(cfg, viewers, monkeypatch, change):      # noqa: F811
+    before = C.read_stream_entries(cfg)[0]
+    build(cfg)
+    setups.act(cfg, {"do": "start"})
+
+    def busy(c):          # the user presses a button right after the switch was read
+        monkeypatch.setattr(setups, "_busy", lambda c: [])
+        with setups._edit(cfg) as d:
+            d["next"] = None if change == "stay" else {"id": "us-en-gaming", "by": time.time() + 999}
+        return []
+    monkeypatch.setattr(setups, "_busy", busy)
+    setups.tick(cfg)
+    assert audience.key(cfg) == audience.DEFAULT and C.read_stream_entries(cfg)[0] == before
+    assert setups.load(cfg)["next"] is None if change == "stay" else setups.load(cfg)["next"]["id"] == "us-en-gaming"
+
+
+def test_a_new_sign_in_of_another_channel_is_not_called_connected(cfg, monkeypatch, google):      # noqa: F811
+    for i, r in (("yt-a", "UC" + "b" * 22), ("yt-b", "UC" + "a" * 22), ("yt-c", "")):
+        accounts.add_youtube(cfg, name=i, account_id=i, remote_id=r, credentials_json='{"token": "old-old-old-old"}')
+    google.given = SCOPES
+    for i in ("yt-a", "yt-c"):
+        said = signin(cfg, monkeypatch, SCOPES, i)
+        assert "error=" in said and i in said
+    assert all("old-old" in secrets.get(f"youtube:{i}") for i in ("yt-a", "yt-b", "yt-c"))
+    assert "connected=yt-b" in signin(cfg, monkeypatch, SCOPES, "yt-b")
+
+
+def test_a_full_disk_leaves_no_open_slot_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(pu, "_slot_dir", lambda: tmp_path / "slots")
+    real, opened = os.open, []
+
+    def full(p, *a):
+        if str(p).endswith("slot1.lock"):
+            raise OSError(28, "No space left on device")
+        opened.append(real(p, *a))
+        return opened[-1]
+    monkeypatch.setattr(pu.os, "open", full)
+    with pytest.raises(OSError), pu.ffmpeg_slot():
+        pass
+    with pytest.raises(OSError):
+        os.fstat(opened[0])
+
+
+def test_part_1_by_hand_on_two_accounts_at_once(w, monkeypatch):
+    ids = parts(w.store, 3)
+    one, real, first = w.store.get(ids[0]), w.store.get, [1]
+
+    def get(i):
+        row = real(i)
+        if first and first.pop():
+            series.follow_by_hand(w.store, one, "yt-b")
+        return row
+    monkeypatch.setattr(w.store, "get", get)
+    series.follow_by_hand(w.store, one, "yt-a")
+    monkeypatch.undo()
+    if first:           # it is one step now, so nothing comes in between
+        series.follow_by_hand(w.store, one, "yt-b")
+    assert [sorted(w.store.get(i)["auto_post"].split()) for i in ids[1:]] == [["yt-a", "yt-b"]] * 2 and not w.store.get(ids[0])["auto_post"]
+
+
+def test_the_page_keeps_what_is_typed_while_it_saves_and_loads_the_interests_later():
+    assert review.PAGE.count("if(drafts.get(id)===was)drafts.delete(id)") == 2 and ";drafts.delete(id)" not in review.PAGE
+    page = "".join(v for v in vars(setups_page).values() if isinstance(v, str))
+    assert "V=j;likes();" in page and page.count('fetch("/api/viewers-setup")') == 1

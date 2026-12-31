@@ -111,6 +111,8 @@ def _file_get(name: str) -> str | None:
         return _fname(name).read_text(encoding="utf-8")
     except (FileNotFoundError, NotADirectoryError):
         return None
+    except (OSError, UnicodeDecodeError) as e:
+        raise SecretError(f"a file in data/secrets could not be read ({e.__class__.__name__})") from None
 
 
 def _file_set(name: str, value: str) -> None:

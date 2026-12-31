@@ -685,12 +685,15 @@ def test_the_log_file_turns_with_two_writers(cfg, monkeypatch):
             h.emit(logging.LogRecord("x", 20, "", 0, f"{name} {i:05d} " + "x" * 20, None, None))
     pid = os.fork()
     if not pid:
-        write("child")
-        os._exit(0)
+        try:
+            write("child")
+            os._exit(0)
+        finally:
+            os._exit(1)
     write("mother")
-    os.waitpid(pid, 0)
+    assert os.waitpid(pid, 0)[1] == 0
     files = sorted(f.parent.glob("clipper.log*"))
     assert {x.name for x in files} <= {"clipper.log", "clipper.log.1", "clipper.log.2", "clipper.log.3", "clipper.log.lock"} and len(files) >= 4
     assert all(x.stat().st_size < 25_000 for x in files)
-    last = f.read_text() + (f.parent / "clipper.log.1").read_text()
-    assert f"mother {n - 1:05d}" in last or f"child {n - 1:05d}" in last
+    kept = "".join(x.read_text() for x in files)
+    assert f"mother {n - 1:05d}" in kept and f"child {n - 1:05d}" in kept

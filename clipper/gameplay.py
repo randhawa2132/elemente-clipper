@@ -466,9 +466,9 @@ def _cut(cfg, ctl, src: Path, n: int, height: int, has_audio: bool, out: Path, l
         base = "tpad=stop_mode=clone:stop_duration=0.5," + cutter._cover(height, fy=middle)        # the last piece of a video is often a few pictures short
         for p in laid:
             cmd += ["-loop", "1", "-r", str(cutter.FPS), "-i", p["mask"]]
-        picture = ["-filter_complex", display.graph(base, laid, cutter.FPS, 1 + (not has_audio)), "-map", "[v]"] if laid else ["-map", "0:v:0", "-vf", f"fps={cutter.FPS},{base},format=yuv420p"]
+        picture = ["-filter_complex", display.graph(base, laid, cutter.FPS, 1 + (not has_audio)), "-map", "[v]"] if laid else ["-map", "0:v:0", "-vf", f"fps={cutter.FPS}:start_time=0,{base},format=yuv420p"]
         return cmd + [*picture, "-map", "0:a:0" if has_audio else "1:a",
-                      "-af", ("loudnorm=I=-14:TP=-1.5:LRA=11," if has_audio else "") + "aresample=44100,apad",
+                      "-af", ("loudnorm=I=-14:TP=-1.5:LRA=11," if has_audio else "") + "aresample=44100:async=1:first_pts=0,apad",
                       # the encoder of the clips, held to what fits in PIECE_BYTES
                       *pu.video_encoder_args(cfg, use_hw), *(["-b:v", "5M"] if use_hw else ["-crf", "23"]), "-maxrate", "7M", "-bufsize", "14M", "-g", "30",
                       "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-t", str(s), "-movflags", "+faststart", str(out)]

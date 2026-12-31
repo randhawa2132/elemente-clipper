@@ -1596,6 +1596,7 @@ class VodWorker(threading.Thread):
         except Exception:  # noqa: BLE001
             log.exception("vod recovery failed")
         from . import fill, finder, gameplay, makers, scout
+        idle = [gameplay, fill, makers, scout, finder]
         while not self.stop_evt.is_set():
             try:
                 fill.withdraw(self.cfg)
@@ -1606,12 +1607,9 @@ class VodWorker(threading.Thread):
                 self.stop_evt.wait(5)
                 continue
             if not jid:
-                gameplay.idle(self.cfg, self.store)
-                fill.idle(self.cfg, self.store)
-                makers.idle(self.cfg, self.store)
-                scout.idle(self.cfg, self.store)
-                finder.idle(self.cfg, self.store)
-                self.stop_evt.wait(3)
+                idle[0].idle(self.cfg, self.store)              # one at a time: a job of the user waits for one of them at most
+                idle.append(idle.pop(0))
+                self.stop_evt.wait(0 if idle[0] is not gameplay else 3)
                 continue
             self.current = jid
             try:

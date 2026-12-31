@@ -84,4 +84,4 @@ Connecting a YouTube account is normally done in Settings > Accounts. The comman
 
 - Settings changed in the review page are stored in `data/settings.json` and `data/streams.json`. Delete them, and `data/streams.json.bak`, to go back to plain `config.toml`.
 - Every clip lives in `data/clips/<clip id>/clip.mp4`, next to the frames the AI saw and its analysis.
-- Secrets are in the operating system keychain, not in these files.
+- Secrets are in the operating system keychain, or in files only you can read under `data/secrets` when there is no keychain. Never share that folder.

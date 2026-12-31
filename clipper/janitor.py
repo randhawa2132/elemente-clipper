@@ -216,7 +216,8 @@ class Janitor:
         now, cfg = now or time.time(), self.cfg
         root, day = Path(cfg.data_dir) / "backups", time.strftime("%Y-%m-%d", time.localtime(now))
         there = {d.name for d in root.glob("????-??-??")} if root.exists() else set()
-        if now < self.backup_at or day in there or there and time.localtime(now).tm_hour < BACKUP_HOUR:
+        done = day in there and not any((root / day).glob("*" + DAMAGED))        # with a damaged file it is tried again: the user may have repaired it
+        if now < self.backup_at or done or there - {day} and time.localtime(now).tm_hour < BACKUP_HOUR:
             return
         note = Path(cfg.data_dir) / "backup_failed.json"
         try:

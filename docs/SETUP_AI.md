@@ -22,7 +22,7 @@ For each candidate moment the clipper sends text such as the stream title, categ
 
 ## If the AI is unavailable
 
-If the AI is off, fails or times out, the clipper falls back to a heuristic range and templated text instead of losing the moment. You can review and edit those clips as usual.
+If the AI fails or times out, the clipper keeps the moment and tries again later, so no clip without a real title appears. Only when the AI is switched off, or you run with `--no-ai` or a past stream in the terminal, does it choose the range by simple rules and write a template text. Those clips wait for you to check them.
 
 ## Keeping usage under control
 

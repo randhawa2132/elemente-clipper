@@ -95,6 +95,8 @@ class AudioMonitor(threading.Thread):
 
     def _add(self, t: float, db: float):
         z = float(self._z(db))
+        if self.points and t - self.points[-1][0] > 2.5:        # nobody heard what was between
+            self._streak, self._streak_peak, self._fired = 0, 0.0, False
         with self.lock:
             self.points.append((t, db, z))
         self._base.append(float(db))

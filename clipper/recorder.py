@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .config import find_bin
+from .config import find_bin, write_text_atomic
 from .platform_utils import ffmpeg_cmd, popen_kwargs
 
 _children: set[subprocess.Popen] = set()
@@ -82,6 +82,7 @@ class Session:
         self.anchors: list[tuple[float, float]] = []
         self._seen = 0
         self.meta: dict = {}
+        self._meta_lock = threading.Lock()
         self.audio = None   # AudioMonitor, attached by the watcher
         threading.Thread(target=self._watch_anchors, daemon=True, name=f"anchors-{channel}").start()
 
@@ -90,8 +91,8 @@ class Session:
             ended = self.ended.is_set()         # read first: else the last row can come between the look at the list and this
             segs = self.segments()
             now = time.time()
-            for _, _, end in segs[self._seen:]:
-                self.anchors.append((now, end))
+            for _, _, end in segs[self._seen:]:         # several at once: the earlier ones were ready earlier
+                self.anchors.append((max(now - (segs[-1][2] - end), self.anchors[-1][0] if self.anchors else 0.0), end))
             self._seen = max(self._seen, len(segs))
             if ended:
                 return
@@ -123,10 +124,8 @@ class Session:
         return seen + (rec - end)
 
     def write_meta(self):
-        try:
-            (self.dir / "meta.json").write_text(json.dumps(self.meta, indent=2, ensure_ascii=False), encoding="utf-8")
-        except OSError:
-            pass
+        with self._meta_lock, contextlib.suppress(OSError):        # the recorder and the poller both write it, story._ended reads it
+            write_text_atomic(self.dir / "meta.json", json.dumps(dict(self.meta), indent=2, ensure_ascii=False))
 
     @property
     def csv_path(self) -> Path:
@@ -238,8 +237,13 @@ class Recorder:
         threading.Thread(target=self._log_stderr, args=(sl,), daemon=True).start()
         pump = threading.Thread(target=self._pump, args=(sl,), daemon=True, name=f"pump-{self.channel}")
         pump.start()
+        waited = 0
         while pump.is_alive():
             pump.join(1.0)
+            if self.stop.is_set() and sl.poll() is not None:        # an ffmpeg that takes nothing any more holds the pump for ever
+                waited += 1
+                if self._ff and waited in (10, 20):
+                    (self._ff.terminate if waited == 10 else self._ff.kill)()
             if self.stop.is_set() and sl.poll() is None:
                 sl.terminate()
                 try:

@@ -486,7 +486,11 @@ def test_no_story_without_a_good_verdict(cfg, store, media, monkeypatch, how):
         raise RuntimeError("offline")
     ws = pipeline(cfg, media, monkeypatch, reply)
     single(store, KEY + "-w2", T0 + 1512)
-    assert story.look(cfg, store, ws) == []
+    if how == "refused":
+        assert story.look(cfg, store, ws) == []
+    else:
+        with pytest.raises(cutter.NoAnswer):        # it is made later (tick)
+            story.look(cfg, store, ws)
     assert [r["id"] for r in store.list("pending")] == [KEY + "-w2"]
     assert not list(cfg.clips_dir.glob("*-story/clip.mp4"))
 

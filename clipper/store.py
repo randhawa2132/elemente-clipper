@@ -364,18 +364,19 @@ class Store:
             finally:
                 c.close()
 
-    def claim_post(self, clip_id, account_id, platform, manual: bool = False) -> float | None:
+    def claim_post(self, clip_id, account_id, platform, manual: bool = False, waiting: bool = False) -> float | None:
         """Atomically move (clip, account) to 'posting': INSERT a new row, or UPDATE one that is queued / failed /
         skipped. None when it is already posting or posted (so two workers can never post the same clip twice), else the
-        time in created_wall: post_one asks with it whether the claim is still ours."""
+        time in created_wall: post_one asks with it whether the claim is still ours. waiting: only one that is still queued,
+        not one that the user's Stop has taken back meanwhile."""
         now = time.time()
         return now if self._claim(
             "INSERT INTO posts(clip_id, account_id, platform, status, manual, created_wall, attempts) "
             f"SELECT ?,?,?, 'posting', ?, ?, 1 WHERE NOT {SAME_MOMENT} "
             "ON CONFLICT(clip_id, account_id) DO UPDATE SET status='posting', error=NULL, "
             "manual=excluded.manual, attempts=COALESCE(attempts,0)+1, created_wall=excluded.created_wall "
-            "WHERE posts.status IN ('queued','failed','skipped')",
-            (clip_id, account_id, platform, 1 if manual else 0, now, clip_id), clip_id, account_id, now, manual) else None
+            "WHERE posts.status='queued' OR posts.status IN ('failed','skipped') AND NOT ?",
+            (clip_id, account_id, platform, 1 if manual else 0, now, clip_id, waiting), clip_id, account_id, now, manual) else None
 
     def refuse_once(self, clip_id, account_id, platform, answer: str):
         """YouTube said no to this clip with a 403, which can also mean the channel: keep it aside (status "skipped") until

@@ -757,6 +757,8 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
             ctx["story_check"](decision)
     except BaseException:
         gameplay.give_back(store, pieces)
+        if note.get("side"):
+            message.turned(store, cid, note["side"], None)
         raise
     decision["check"] = {**seen, "why": seen["why"] and f"{seen['why']}. Clipper made it twice and the fault is still there, so it is not posted"}
     try:
@@ -1070,8 +1072,8 @@ class Cutter(threading.Thread):
                     raise
                 if self.store.get(cid):         # it was stored before the stop
                     return
+                shutil.rmtree(cdir / "work", ignore_errors=True)            # before again() can see it and work in the same folder
                 self._park(cid, text if isinstance(e, NoAnswer) else busy, cat)
-                shutil.rmtree(cdir / "work", ignore_errors=True)
                 log.warning("%s is made later: %s", cid, str(e)[:150])
                 return
             from . import story         # it needs this module

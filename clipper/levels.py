@@ -325,7 +325,7 @@ def _streamers(cfg, store, rows, now: float) -> None:
         from . import scout
         with scout._edit(cfg) as (_rows_, st):
             st["next"] = 0
-        text += " Clipper looks for new streamers now."
+        text += " If they stay paused, Clipper looks for new streamers in their place." if out else " Clipper looks for new streamers now."
     else:
         text += " Clipper would look for new streamers, but that is switched off under Settings, Streams."
     _put(cfg, store, now, 4, "streamers", text, "on" if out else "done", pause=out, before=_typical(rows[-2 * N:]), was=growth.side(rows[-2 * N:]))

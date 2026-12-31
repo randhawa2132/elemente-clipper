@@ -76,14 +76,11 @@ def _upload_file(cfg, clip_id: str, account_id: str):
 
 @contextlib.contextmanager
 def _uploading(cfg, clip_id: str, account_id: str):
-    """Held while a post runs. The system lets go of it when the process ends, whatever happened, so free_stuck can tell."""
-    f = _upload_file(cfg, clip_id, account_id)
-    with pu.file_lock(f):
-        try:
-            yield
-        finally:
-            with contextlib.suppress(OSError):
-                f.unlink()
+    """Held while a post runs. The system lets go of it when the process ends, whatever happened, so free_stuck can tell. The file is never
+    deleted: one that waits for it would then hold a lock that nobody else sees."""
+    # shortcut: one empty file stays for each post, delete those of last year when there are 100,000
+    with pu.file_lock(_upload_file(cfg, clip_id, account_id)):
+        yield
 
 
 def free_stuck(cfg, store) -> int:
@@ -94,14 +91,12 @@ def free_stuck(cfg, store) -> int:
         if abs(time.time() - (p["created_wall"] or 0)) < STUCK_S:      # one from the future: the clock was set back
             continue
         try:
-            f = _upload_file(cfg, p["clip_id"], p["account_id"])
-            with pu.file_lock(f, blocking=False):
+            with pu.file_lock(_upload_file(cfg, p["clip_id"], p["account_id"]), blocking=False):
                 if store.reset_stuck_posts(p):
                     n += 1
                     c = store.get(p["clip_id"]) or {}
                     notify.send(cfg, "upload_failed", "A post was cut off", f"“{(c.get('title') or p['clip_id'])[:80]}” was on its way when Clipper stopped. "
                                 "It is not sent again by itself, so it never appears twice. Look at your channel: if it is missing, post it again on the start page.", phone=True, once=f"cut {p['clip_id']}")
-                f.unlink(missing_ok=True)
         except OSError as e:                 # held, or the disk is full: asked again in a moment
             if not isinstance(e, pu.LockBusy):
                 log.warning("cannot tell whether %s is still being posted: %s", p["clip_id"], e)
@@ -1169,7 +1164,7 @@ class AccountWorker(threading.Thread):
                 continue
             self.retry_at.pop(p["clip_id"], None)
             if (store.get_post(p["clip_id"], acct["id"]) or {}).get("status") != "queued" or not store.get(p["clip_id"]) \
-                    or not (claim := store.claim_post(p["clip_id"], acct["id"], acct["platform"], True)):
+                    or not (claim := store.claim_post(p["clip_id"], acct["id"], acct["platform"], True, waiting=True)):
                 continue
             self._run_post(acct, store.get(p["clip_id"]), True, claim, p["created_wall"])       # read after the claim: nobody can edit it any more
         if stopped(cfg):                        # what the user sent by hand since then went out above

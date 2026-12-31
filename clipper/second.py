@@ -103,7 +103,7 @@ def shorter(d: dict, seen: dict, words, wlen: float, lo: float) -> float | None:
         return None
     broken = [i for i, w in enumerate(words) if abs(w[2] - start - stop) <= 0.5 and ai.ends_sentence(words, i)] if seen.get("end") == "cut" else []
     _s, at = ai.snap_range(start, max(start + stop, pay + 1), words, wlen, lo, end - start, pay)
-    quiet = max((b - max(a, at - 0.5) for a, b in zip([w[2] for w in said], [*(w[1] for w in said[1:]), end])), default=0.0)
+    quiet = next((b - max(a, at - 0.5) for a, b in zip([w[2] for w in said], [*(w[1] for w in said[1:]), end]) if b > at), 0.0)      # right behind the cut, not later
     if broken:
         at = round(ai._behind(words, min(broken, key=lambda i: abs(words[i][2] - start - stop))), 2)
     last = max((i for i, w in enumerate(words) if w[1] < at - 0.05), default=-1)

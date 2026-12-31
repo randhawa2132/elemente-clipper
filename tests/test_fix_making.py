@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import re
 import signal
 import subprocess
@@ -14,11 +15,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from clipper import ai, brain, check, cutter, finder, gameplay, niches, recorder, second, senses, sources, spikes, stock, storage, story, streamset, vod, ytchat
+from clipper import ai, audio, brain, check, cutter, fill, finder, gameplay, makers, message, niches, recorder, scout, second, senses, sources, spikes, stock, storage, story, streamset, vod, ytchat
 from clipper.store import Store
-from test_cut_faults import WORDS, claude, rig      # noqa: F401  (rig is a fixture)
+from test_cut_faults import WORDS, claude, fails, rig      # noqa: F401  (rig is a fixture)
 from test_finder import world      # noqa: F401  (fixture)
-from test_gameplay import fill, stick, store, uses      # noqa: F401  (fixtures)
+from test_gameplay import fill as pieces, stick, store, uses      # noqa: F401  (fixtures)
+from test_series import parts
+from test_story import BET, END, END2, FILL, KEY, SETUP, answer, window
 from test_transcripts import eleven, reply      # noqa: F401  (fixture)
 
 W = 480         # the films below show a white bar, 8 points longer every second
@@ -145,6 +148,99 @@ def test_a_story_is_not_lost_by_a_restart(cfg, tale):
     assert tale.look() == [] and story.from_vod(cfg, st, "j", "v.mp4", 0.0) == 0, "a story that fails for itself is over"
 
 
+def test_a_story_waits_for_the_answer_of_the_ai(cfg, tale, monkeypatch):
+    """The stream is over. Its recording stays while the AI is down, and goes when only this story gets no usable answer three times."""
+    monkeypatch.setattr(story, "settle", lambda *a: None)
+    now, gone = time.time(), [False]
+    d = cfg.data_dir / "story" / "k" / "s"
+    meta = cfg.sessions_dir / "k" / "s" / "meta.json"
+    meta.parent.mkdir(parents=True)
+    meta.write_text(json.dumps({"end_wall": now - 900}))
+    one = {"series": None, "no_series": "", "single": True, "parts": []}
+
+    def tick(i, make, good):
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / "w@0.000.ts"
+        if not f.exists():
+            f.write_bytes(b"v")
+            os.utime(f, (now - 600, now - 600))
+        tale.make, tale.good, tale.made = make, good, []
+        try:
+            story.tick(cfg, None, now + 1900 * i)
+        except cutter.NoAnswer:
+            gone[0] = True
+        return d.exists()
+
+    def no(this_clip):
+        def make(st):
+            tale.made.append(st)
+            if st.get("fine"):
+                return {"id": 1}
+            raise cutter.NoAnswer("no answer", this_clip)
+        return make
+    assert tick(0, no(False), [one, {**one, "fine": True}]) and gone[0] and len(tale.made) == 1, "down: the others are not tried"
+    assert tick(1, no(True), [one, {**one, "fine": True}]) and len(tale.made) == 2, "the next story can go well"
+    assert tick(2, no(True), [one])
+    assert not tick(3, no(True), [one]), "the third time it is this story"
+
+
+def test_the_judge_of_a_story_can_be_waited_for(cfg, rig, monkeypatch):      # noqa: F811
+    down = claude(monkeypatch, fails(RuntimeError("usage limit reached")))
+    monkeypatch.setattr(cutter, "_ai_works", lambda c: False)
+    seen = {}
+    monkeypatch.setattr(story, "join", lambda *a, **k: None)
+    monkeypatch.setattr(story, "_parts_wrong", lambda *a: "")
+    monkeypatch.setattr(story, "_face", lambda *a: None)
+    monkeypatch.setattr(story.cutter, "has_sound", lambda *a: True)
+    monkeypatch.setattr(story.cutter, "probe", lambda *a: {})
+    real = cutter.analyse_and_render
+    monkeypatch.setattr(cutter, "analyse_and_render", lambda cfg, store, cid, ctx, *a: seen.update(wait=ctx.get("ai_wait")) or real(cfg, store, cid, ctx, *a))
+    ws = [window(1, 0, FILL, BET, SETUP, FILL, step=.3), window(2, 1500, FILL, END, END2, FILL, step=.3)]
+    for w in ws:
+        w.update(file="x.ts", off=0.0)
+    (st, *_), _bad = story.check(answer(), story.lines(ws), "Carry")
+    with pytest.raises(cutter.NoAnswer):
+        story.make(cfg, rig.store, st)
+    assert seen["wait"] and down
+
+
+def test_a_series_that_a_kill_left_half_done_is_made_again(cfg, monkeypatch):
+    s = Store(cfg.db_path)
+    ids = parts(s, 2, missing=(2,), key=KEY)
+    whole = parts(s, 2, base="w", key=KEY)
+    posted = parts(s, 2, base="p", missing=(2,), key=KEY)
+    s.backfill_post(posted[0], "a", "youtube", "v", "u", 1e9)
+    assert story.taken(s, KEY, time.time())
+    story.clean(cfg, s)
+    assert [s.get(i)["status"] for i in (ids[0], *whole)] == ["failed", "pending", "pending"] and s.get(posted[0])["status"] != "failed"
+    made = []
+    monkeypatch.setattr(story, "_part_ids", lambda st: ids)
+    monkeypatch.setattr(story, "_question_ok", lambda *a: True)
+    monkeypatch.setattr(story, "_same_look", lambda *a: {})
+    monkeypatch.setattr(story, "make", lambda *a, part, way: made.append(part) or {"check": {"why": ""}})
+    part = {"w": {"ctx": {"key": KEY}}, "a": 1.0, "b": 2.0}
+    assert len(story.make_parts(cfg, s, {"parts": [part, part], "series": {"question": "?"}})) == 2 and made == [1, 2]
+
+
+def test_a_part_without_an_answer_takes_no_part_away_for_good(cfg, monkeypatch):
+    s = Store(cfg.db_path)
+    ids = parts(s, 2, missing=(1, 2), key=KEY)
+    monkeypatch.setattr(story, "_part_ids", lambda st: ids)
+    monkeypatch.setattr(story, "_question_ok", lambda *a: True)
+    monkeypatch.setattr(story, "_same_look", lambda *a: {})
+
+    def make(*a, part, way):
+        if part == 2:
+            raise cutter.NoAnswer("limit")
+        parts(s, 2, missing=(2,), key=KEY)
+        return {"check": {"why": ""}}
+    monkeypatch.setattr(story, "make", make)
+    part = {"w": {"ctx": {"key": KEY}}, "a": 1.0, "b": 2.0}
+    with pytest.raises(cutter.NoAnswer):
+        story.make_parts(cfg, s, {"parts": [part, part], "series": {"question": "?"}})
+    assert s.get(ids[0])["status"] == "failed" and "did not answer" in s.get(ids[0])["error"]
+
+
 def test_the_day_has_room_for_so_many_stories(tale):
     series = {"series": {"question": "?"}, "no_series": "", "single": True, "parts": [1, 2]}
     tale.good, tale.room = [series, series, series], 3
@@ -260,6 +356,46 @@ def test_an_answer_without_a_score_or_a_title_is_asked_again(rig, monkeypatch, b
     assert len(asked) == 2 and d["score"] == 8 and d["source"] == "ai" and d["title"]
 
 
+def test_the_work_folder_is_gone_before_the_moment_can_be_made_again(cfg, monkeypatch, tmp_path):
+    seg = film(tmp_path / "seg.ts", 20)
+    rec = SimpleNamespace(info=None, src=SimpleNamespace(platform="youtube", handle="h", url="u"))
+    c = cutter.Cutter(cfg, Store(cfg.db_path), {}, threading.Event(), {})
+    sess = SimpleNamespace(has_anchor_after=lambda t: True, rec_pos=lambda t: 10.0, start_wall=0.0, ended=threading.Event(), dir=tmp_path, meta={})
+    monkeypatch.setattr(c, "_wait_segments", lambda *a, **k: [(seg, 0.0, 20.0)])
+    monkeypatch.setattr(cutter, "build_timeline", lambda *a: [])
+    monkeypatch.setattr(message, "live", lambda *a: [])
+    there = []
+
+    def analyse(cfg, store, cid, *a, **k):
+        (cfg.clips_dir / cid / "work").mkdir()
+        raise cutter.NoAnswer("limit")
+    monkeypatch.setattr(cutter, "analyse_and_render", analyse)
+    monkeypatch.setattr(c, "_park", lambda cid, *a: there.append((cfg.clips_dir / cid / "work").exists()))
+    c.process({"channel": "k", "wall_ts": 10.0, "source": "chat"}, sess, rec, SimpleNamespace())
+    assert there == [False]
+
+
+def test_a_failed_render_gives_its_turn_back(cfg, rig, monkeypatch):      # noqa: F811
+    turns = lambda: {r["clip_id"]: (r["side"], r["state"]) for r in rig.store._run("SELECT * FROM message_turns", (), "all")}      # noqa: E731
+    claude(monkeypatch, lambda p: reply(start=10, end=36, payoff=20, score=8))
+    monkeypatch.setattr(second, "wanted", lambda *a: False)
+    monkeypatch.setattr(message, "find", lambda *a: {"at": 10.0, "until": 15.0, "end": 14.0, "text": "hi", "paid": "1"})
+    monkeypatch.setattr(message, "plan", lambda cfg, store, cid, *a: {"side": message.turn(store, cid, "k")})
+    good = cutter.render
+    monkeypatch.setattr(cutter, "render", lambda *a, **k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        rig.go(chat=[(1.0, "a", "hi")])
+    assert turns() == {"c1": ("with", "void")} and message.turn(rig.store, "c2", "k") == "with", "nothing was shown, so the balance is as before"
+    assert message.turn(rig.store, "c1", "k") == "with" and turns()["c1"] == ("with", "open"), "made again: the same side, and it counts"
+    monkeypatch.setattr(cutter, "render", good)
+
+
+def test_captions_are_wider_than_the_card():
+    spot = message.place((940, 250), 1920, [(0, 1400, 69, 1500)])
+    y, h = spot["cap_y"], 100
+    assert not (y - h < 1500 and y + h > 1400), spot
+
+
 def test_strong_words_of_the_streamers_language_are_masked_too(cfg, monkeypatch, tmp_path):
     langs = []
     monkeypatch.setattr(cutter.caps, "captions_from_words", lambda *a, langs=(), **k: langs_seen(langs))
@@ -286,13 +422,13 @@ def test_an_apostrophe_in_the_folder_does_not_break_the_cut(cfg, monkeypatch, tm
 
 # ---------------------------------------------------------------- gameplay
 def test_never_the_same_piece_twice_in_one_clip(cfg, store, stick, tmp_path):      # noqa: F811
-    fill(cfg, store, stick, mine=("minecraft", 1), sub=("subway", 5))
+    pieces(cfg, store, stick, mine=("minecraft", 1), sub=("subway", 5))
     got, _ = gameplay.take(cfg, store, 45.0, tmp_path, only="minecraft")
     assert len({p["id"] for p in got}) == 2 and max(uses(store).values()) == 1
 
 
 def test_a_piece_whose_render_failed_is_not_the_first_choice_again(cfg, store, stick, tmp_path):      # noqa: F811
-    fill(cfg, store, stick, sub=("subway", 3))
+    pieces(cfg, store, stick, sub=("subway", 3))
     used = []
     for i in range(3):
         (tmp_path / str(i)).mkdir()
@@ -311,6 +447,14 @@ def test_a_piece_is_as_long_as_a_clip_counts_on(cfg, tmp_path, have, ok):
         assert min(float(x["duration"]) for x in cutter.probe(out)["streams"]) > 29.94
 
 
+@pytest.mark.parametrize("late", ["picture", "sound"])
+def test_a_picture_or_sound_that_starts_late_is_filled(cfg, tmp_path, late):
+    src, out = tmp_path / "s.mp4", tmp_path / "p.mp4"
+    off = lambda what: ["-itsoffset", "0.2"] if late == what else []      # noqa: E731
+    subprocess.run([cutter.FFMPEG(), "-v", "error", "-y", *off("picture"), "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=31", *off("sound"), "-f", "lavfi", "-i", "sine=d=31", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(src)], check=True)
+    assert gameplay._cut(cfg, SimpleNamespace(check=lambda: None), src, 0, 1152, True, out)
+
+
 def test_a_slow_drive_is_not_called_full(world, monkeypatch, tmp_path):      # noqa: F811
     real, asked = storage.status(world.cfg), []
     monkeypatch.setattr(storage, "status", lambda c: asked.append(1) or (real if len(asked) == 1 else {**real, "connected": False, "can_save": False, "free": 0, "why": "The USB drive does not answer."}))
@@ -323,7 +467,7 @@ def test_a_slow_drive_is_not_called_full(world, monkeypatch, tmp_path):      # n
 # ---------------------------------------------------------------- the finder
 def test_deleted_pieces_are_not_loaded_again(world, monkeypatch):      # noqa: F811
     monkeypatch.setattr(finder, "NEWEST", 0)
-    fill(world.cfg, world.store, world.stick, new=("subway", 60), a=("gta", 3))
+    pieces(world.cfg, world.store, world.stick, new=("subway", 60), a=("gta", 3))
     vid = "a".ljust(11, "x")
     world.view()                                    # makes the table
     world.store._run("INSERT INTO gameplay_found(id,title,category,state,reason) VALUES(?,'T','gta','used','download failed')", (vid,))
@@ -348,6 +492,26 @@ def test_a_stop_during_the_queueing_ends_the_download(world, monkeypatch):      
         if jobs := vod.list_jobs(world.cfg, None):
             break
     assert [j["status"] for j in jobs] == ["cancelled"] and world.loaded == []
+
+
+def test_the_last_room_in_the_library_is_not_overrun(world, monkeypatch):      # noqa: F811
+    from test_finder import one, video
+    pieces(world.cfg, world.store, world.stick, mine=("gta", 5))
+    monkeypatch.setattr(finder, "LIBRARY", 8)
+    one(world, video("a" * 11, secs=600))
+    finder.act(world.cfg, world.store, {"action": "now"})
+    world.tick()
+    assert finder._total(world.store) == 8
+
+
+def test_a_job_of_the_user_waits_for_one_idle_step(cfg, monkeypatch):
+    seen, stop = [], threading.Event()
+    for m in (gameplay, fill, makers, scout, finder):
+        monkeypatch.setattr(m, "idle", lambda *a, m=m: seen.append(m.__name__.rpartition(".")[2]))
+    monkeypatch.setattr(stop, "wait", lambda s=0: None)
+    monkeypatch.setattr(vod, "_claim_next", lambda c: seen.append("queue") or (stop.set() if len(seen) > 11 else None))
+    vod.VodWorker(cfg, Store(cfg.db_path), stop).run()
+    assert seen[:11] == ["queue", "gameplay", "queue", "fill", "queue", "makers", "queue", "scout", "queue", "finder", "queue"]
 
 
 def test_roblox_has_no_words_of_its_own(world):      # noqa: F811
@@ -462,3 +626,94 @@ def test_no_answer_at_all_is_not_an_empty_transcript(cfg):
     with pytest.raises(RuntimeError, match="none of the questions"):
         brain.transcript_scan(cfg, pack, words, 100.0, "en", ask=fail)
     assert brain.transcript_scan(cfg, pack, words, 100.0, "en", ask=lambda p: "[]") == []
+
+
+def test_a_later_silence_is_no_reason_to_cut_what_belongs():
+    words = [(f"w{i}{'.' if i % 4 == 3 else ''}", 10 + i * .5, 10.45 + i * .5) for i in range(40)]
+    go = lambda w: second.shorter({"start": 10.0, "end": 40.0, "payoff": 20.0, "title": "A falls"}, {"stop": 12.3, "payoff": "inside", "rest": "belongs"}, w, 60.0, 8.0)      # noqa: E731
+    assert go([w for w in words if w[1] < 26]) is None and go([w for w in words if w[1] < 22]) == 22.35
+
+
+def test_loud_before_and_after_a_hole_is_not_loud_for_long():
+    got = []
+    m = audio.AudioMonitor(SimpleNamespace(channel="k", wall_pos=lambda t: t), SimpleNamespace(audio_sigma=3.0), lambda *a: got.append(a))
+    for i in range(audio.MIN_BASELINE + 5):
+        m._add(float(i), -40.0 + i % 2)
+    t = audio.MIN_BASELINE + 5.0
+    m._add(t, 0.0)
+    m._add(t + 9, 0.0)
+    assert not got
+    for i in range(1, audio.SUSTAIN_SECONDS):
+        m._add(t + 9 + i, 0.0)
+    assert len(got) == 1
+
+
+def test_a_stopped_stream_starts_no_clip(cfg):
+    got = []
+    d = spikes.Detector("k", cfg.detect, got.append, chat_enabled=False)
+    d.stop()
+    d.audio_trigger(1e9, 5.0)
+    d.sound_trigger(1e9, 5.0)
+    assert not got
+
+
+def test_a_segment_is_long_enough_after_its_ends_were_moved():
+    ok = lambda a, b: brain.validate_segments([{"start": a, "end": b, "score": 5}], 900.0, lo=15.0)      # noqa: E731
+    assert not ok(-0.5, 14.5) and ok(0, 15)[0]["end"] == 15.0 and not ok(885.1, 900.4)
+
+
+def test_two_pieces_that_come_together_keep_their_times(monkeypatch, tmp_path):
+    class S(recorder.Session):
+        def segments(self):
+            self.ended.set()
+            return [("a", 0.0, 10.0), ("b", 10.0, 20.0)]
+    s = S("k", tmp_path, 0.0)
+    end = time.time() + 5
+    while len(s.anchors) < 2 and time.time() < end:
+        time.sleep(.05)
+    assert all(abs(s.rec_pos(s.wall_pos(x)) - x) < .01 for x in (3.0, 15.0, 19.0))
+
+
+def test_the_notes_of_a_recording_are_always_whole(tmp_path):
+    s = recorder.Session("k", tmp_path, 0.0)
+    s.ended.set()
+    s.meta = {"title": "x" * 200_000}
+    s.write_meta()
+    stop, bad = threading.Event(), []
+
+    def write():
+        while not stop.is_set():
+            s.write_meta()
+    ts = [threading.Thread(target=write, daemon=True) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for _ in range(300):
+        try:
+            json.loads((tmp_path / "meta.json").read_text())
+        except ValueError as e:
+            bad.append(str(e))
+    stop.set()
+    for t in ts:
+        t.join(5)
+    assert not bad
+
+
+def test_a_stop_ends_a_recorder_whose_ffmpeg_hangs(cfg, monkeypatch, tmp_path):
+    for name, does in (("streamlink", "exec cat /dev/zero"), ("ffmpeg", "exec sleep 120")):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{does}\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setattr(recorder, "find_bin", lambda n: str(tmp_path / n))
+    monkeypatch.setattr(recorder, "ffmpeg_cmd", lambda c: c)
+    stop = threading.Event()
+    r = recorder.Recorder(SimpleNamespace(key="k", platform="kick", url="u", record_url="u", handle="h", name_hint=""), cfg, stop)
+    r.apply_info_to_session = lambda s: None
+    t = threading.Thread(target=r._run_once, daemon=True)
+    t.start()
+    end = time.time() + 10
+    while not r.session and time.time() < end:
+        time.sleep(.1)
+    stop.set()
+    t.join(25)
+    still = t.is_alive()
+    r._ff.kill()
+    assert not still and r.session.ended.is_set() and json.loads((r.session.dir / "meta.json").read_text())["end_wall"]

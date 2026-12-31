@@ -5,11 +5,12 @@ against your plan's usage limits instead of being billed."""
 import json
 import sys
 from collections import defaultdict
-from pathlib import Path
 
-log = Path(__file__).resolve().parent / "data" / "ai_usage.jsonl"
+from clipper.config import data_dir
+
+log = data_dir() / "ai_usage.jsonl"
 if not log.exists():
-    sys.exit("No usage logged yet (data/ai_usage.jsonl is created on the first Claude call).")
+    sys.exit(f"No usage logged yet ({log} is created on the first Claude call).")
 days = defaultdict(lambda: defaultdict(float))
 for line in log.read_text(encoding="utf-8").splitlines():
     try:

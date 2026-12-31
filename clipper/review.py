@@ -2006,10 +2006,10 @@ $("#list").addEventListener("click",async e=>{
  if(a==="postto"){openPicker(b,card);return}
  const sr=(clips.find(c=>c.id===id)||{}).series;
  if(a==="reject"&&sr&&!confirm(sr.started?"Part 1 is on your channel and announces this part. Reject it and leave the story without an end?":"Reject this part? Then no part of this story is posted."))return;
- const body=t?{title:t.value,description:d.value}:{};
+ const body=t?{title:t.value,description:d.value}:{},was=drafts.get(id);
  const label=b.textContent,all=card.querySelectorAll("button.b");
  busy=true;all.forEach(x=>x.disabled=true);
- try{await api(`/api/clips/${encodeURIComponent(id)}/${a}`,body);drafts.delete(id);
+ try{await api(`/api/clips/${encodeURIComponent(id)}/${a}`,body);if(drafts.get(id)===was)drafts.delete(id);      // what was typed since then stays
   toast(a==="save"?"Saved":a==="reject"?"Rejected. You find it under Rejected.":a==="language"?"Thanks. It can be posted now.":"Moved to Up next")}
  catch(err){toast(err.message,true)}
  finally{busy=false;b.textContent=label;all.forEach(x=>x.disabled=false);lastSig="";load(true)}});
@@ -2048,8 +2048,8 @@ function openPicker(btn,card){
   if(card.dataset.sens&&!confirm(`This clip was flagged: ${card.dataset.sens}. Have you checked it against the rules of the platforms you chose?`))return;
   if(t&&t.value.length>100){toast("Title is over 100 characters",true);return}
   go.disabled=true;out.replaceChildren();
-  const body={accounts:sel};if(t){body.title=t.value;body.description=d?d.value:""}
-  try{const j=await api(`/api/clips/${encodeURIComponent(id)}/post-to`,body);drafts.delete(id);
+  const body={accounts:sel},was=drafts.get(id);if(t){body.title=t.value;body.description=d?d.value:""}
+  try{const j=await api(`/api/clips/${encodeURIComponent(id)}/post-to`,body);if(drafts.get(id)===was)drafts.delete(id);
    const nm=x=>(accts.find(a=>a.id===x)||{}).name||x;
    for(const x of j.accepted||[])out.append(mk("div","ph","Started: "+nm(x)));
    for(const r of j.rejected||[])out.append(mk("div","pe",nm(r.account_id)+": "+r.reason));

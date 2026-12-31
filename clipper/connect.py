@@ -148,8 +148,8 @@ def google_callback(cfg, state: str, code: str | None, error: str | None) -> str
         target = next((a for a in existing if a.get("remote_id") and a["remote_id"] == ch["id"]), None)
     if want != "new":
         named = next((a for a in existing if a["id"] == want), None)
-        if named and target is None:
-            if ch and named.get("remote_id") and named["remote_id"] != ch["id"]:
+        if named:
+            if ch and (named.get("remote_id") or target) and named.get("remote_id") != ch["id"]:
                 return fail(f"That Google sign-in is for the channel {ch['title'] or ch['id']}, not {named.get('name')}. "
                             "Pick the right channel, or add it as a new account.")
             target = named

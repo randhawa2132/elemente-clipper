@@ -163,7 +163,7 @@ def form_of(title: str, forms) -> str:
     ws = [s for s in map(_script, title.split()) if s]
     for f in forms:
         s = "LATIN" if f == "hinglish" else languages.LANGS[languages.OF_FORM[f]].script
-        if s != "LATIN" and ws.count(s) >= max(1, 0.3 * len(ws)) or languages.script_of(f) != s and languages.hits(title)[languages.OF_FORM[f]] and _latin(title, f):
+        if s != "LATIN" and ws.count(s) >= max(1, 0.3 * len(ws)) or (languages.script_of(f) != s or f not in _TWO) and languages.hits(title)[languages.OF_FORM[f]] and _latin(title, f):
             return f
     return "english" if "english" in forms else forms[0]
 
@@ -197,7 +197,7 @@ def reads(item: dict, hears) -> bool:
     if lang not in ("", *hears):
         return False
     new = [h for h in hears if h not in ("en", "hi") and h in languages.LANGS]
-    if new:
+    if new and not (hears[0] == "en" and reads(item, ["en"])):         # their first language is English: that alone is enough
         text = f"{title} {about}"
         return any(lang == h or languages.LANGS[h].script in {*map(_script, text.split())} - {"LATIN"} or languages.hits(text).get(h)
                    or languages.LANGS[h].name.lower() in text.lower() for h in new) and (text_ok(title, [f for h in new for f in languages.LANGS[h].forms]) or bool({*map(_script, title.split())} & {languages.LANGS[h].script for h in new} - {"LATIN"}))

@@ -764,7 +764,10 @@ def fetch(cfg, store, ctl, job: dict, work: Path) -> dict:
         parts = list(range(count))
         if not parted and count > 7 and not free:                    # longer videos: without intro and outro
             parts = parts[1:-1]
-        parts = parts[:PIECES]
+        here = _rows(store, "SELECT 1 FROM gameplay_pieces WHERE source_id=?", job["vid"])
+        parts = parts[:min(PIECES, max(0, LIBRARY - _total(store) + len(here)))]
+        if not parts:
+            raise Later("The gameplay library is full.")
         about = str(json.loads((work / "info.json").read_text(encoding="utf-8")).get("about") or "")
         look, menus, music, more = inspect(cfg, src, size, float(min(dur, len(parts) * sec)), cat, work, ctl.check, start=float(parts[0] * sec), about=about, free=free, known=free and stock.known(job["stock"]))
         menus = menus | (stock.SKIP.get(job["stock"]["parts"][0]["title"], set()) if free else set())

@@ -150,7 +150,7 @@ def no_coins(pictures, panels: list[dict]) -> bool:
 def place(panels: list[dict], size: tuple, kept: tuple, out: tuple, folder: Path, top: float = TOP) -> list[dict]:
     """Where the panels outside the shown part go: score and the like to the upper corner on their own side, bars from below to the
     upper left, because the title of a Short covers the lower part. kept = x, y, w, h of the shown part, out = its size in the piece.
-    [] when it would not be clean: too many of them, or one that the edge of the shown part cuts through."""
+    A panel that the edge of the shown part cuts through is shown whole there. A side with too many of them is left out."""
     import cv2
     W, H = size
     zoom = out[0] / kept[2]
@@ -188,7 +188,7 @@ def place(panels: list[dict], size: tuple, kept: tuple, out: tuple, folder: Path
 
 def graph(base: str, laid: list[dict], fps: int, first: int = 1) -> str:
     """The filter for one piece: `base` shapes the picture, `laid` are place()'s panels with "when", their masks are the inputs from `first` on."""
-    parts = [f"[0:v]fps={fps},split={len(laid) + 1}[b]" + "".join(f"[s{i}]" for i in range(len(laid))), f"[b]{base}[p0]"]
+    parts = [f"[0:v]fps={fps}:start_time=0,split={len(laid) + 1}[b]" + "".join(f"[s{i}]" for i in range(len(laid))), f"[b]{base}[p0]"]
     for i, p in enumerate(laid):
         x, y, w, h = p["crop"]
         when = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in p["when"])

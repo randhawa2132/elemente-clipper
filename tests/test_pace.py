@@ -217,7 +217,7 @@ def test_claims_at_the_same_moment(world, cfg):
           for i in range(12)]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    assert sum(map(bool, got)) == 1
+    assert len(got) == 12 and sum(map(bool, got)) == 1
 
 
 def test_claim_auto_checks_everything_again(world):
@@ -733,7 +733,7 @@ def test_a_post_that_nobody_is_working_on_is_freed_and_still_counts(world):
     assert posting.eligible(w.cfg, w.acct(), w.store.get(a), w.store, w.now)[1] == posting.CHECK_FIRST
     assert w.store.posts_since("yt-a", w.now - DAY) == 1 and w.store.reject(a)
     w.run(0.2)
-    assert [i for _, i in w.sent] == [b] and not list((w.cfg.data_dir / "posting").iterdir())
+    assert [i for _, i in w.sent] == [b]
 
 
 def test_a_post_that_could_not_be_written_down_is_never_repeated(world, monkeypatch):

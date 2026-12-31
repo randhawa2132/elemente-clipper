@@ -18,7 +18,7 @@ It watches Twitch, YouTube and Kick, and other sites that streamlink supports wi
 
 ## Where is my data?
 
-On your computer, in the `data/` folder: the database, recordings, clips and your settings. Secrets (Google client, YouTube sign-ins, Instagram tokens, API keys) are in the operating system keychain. The review page listens on 127.0.0.1 only and needs a local access key.
+On your computer, in the `data/` folder: the database, recordings, clips and your settings. Secrets (Google client, YouTube sign-ins, Instagram tokens, API keys) are in the operating system keychain, or in files only you can read under `data/secrets` when there is no keychain. Leave that folder out when you copy or share `data/`. The review page listens on 127.0.0.1 only and needs a local access key.
 
 ## How do I put back a backup?
 

@@ -29,7 +29,7 @@ Elemente Clipper uploads Shorts through the official YouTube Data API using your
 ## 5. Add it to the clipper
 
 1. Start the clipper and open Settings > Accounts.
-2. Upload the client JSON. It is stored in your operating system keychain, not in the project folder.
+2. Upload the client JSON. It is stored in your operating system keychain, or in a file only you can read under `data/secrets` when there is no keychain. Never share that folder.
 3. Press Connect YouTube, sign in in the browser window that opens, and choose the channel when Google asks. Google may say the app is unverified. That is expected for your own app: choose Advanced and continue.
 4. Keep the account in manual mode until you have posted a few clips and checked the results.
 
@@ -51,7 +51,7 @@ The daily trend research can use a plain API key to search for Shorts that are d
 
 1. In the same project, go to Credentials, Create credentials, API key.
 2. Restrict the key to YouTube Data API v3.
-3. Paste the key in Settings > Advanced > Trends and press Save key. It goes into the keychain.
+3. Paste the key in Settings > Advanced > Trends and press Save key. It is stored in the same place as the client JSON.
 
 Never paste the key or the client JSON in an issue, a chat or a screenshot.
 
