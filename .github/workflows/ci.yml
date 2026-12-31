@@ -1,0 +1,54 @@
+name: Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests ${{ matrix.part }} of 6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install ffmpeg 8.1 (the version the server uses)
+        run: |
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          curl -fsSL --retry 3 https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz | tar -xJ --strip-components=1 -C "$RUNNER_TEMP/ffmpeg"
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
+
+      - name: Install Python packages
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgles2 libgl1
+          pip install -r requirements.txt pytest
+
+      - name: Download the models for faces and sounds
+        run: python -m clipper models
+
+      - name: Run tests
+        run: python -m pytest $(ls tests/test_*.py | awk -v k=${{ matrix.part }} 'NR % 6 == k % 6') -q --tb=short --durations=10
+
+      - name: Does the program start?
+        if: matrix.part == 1
+        run: |
+          python -m clipper doctor --ci
+          python -m clipper selftest
