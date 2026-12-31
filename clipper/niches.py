@@ -135,6 +135,10 @@ def _validate(d: dict, pid: str) -> dict:
         for k in NAME_LISTS:
             v = n.get(k, [])
             need(isinstance(v, list) and all(isinstance(x, str) for x in v), f"[names] {name}: {k} must be a list of text")
+    if (a := d.get("audience") or {}).get("audio"):
+        need(isinstance(a.get("country"), str) and a["country"], "[audience] country must be a code like IN")
+        need(a.get("text") in TITLE_LANGS, f"[audience] text must be one of {', '.join(TITLE_LANGS)}")
+        need(re.fullmatch(r"((([01]\d|2[0-3]):[0-5]\d|24:00)-(([01]\d|2[0-3]):[0-5]\d|24:00))?", str(a.get("quiet", ""))), "[audience] quiet must be two times like 23:00-07:00")
     th = [t.strip().lower() for t in d["ai"]["themes"] if t.strip()]
     if "other" not in th:
         th.append("other")

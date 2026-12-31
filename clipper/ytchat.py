@@ -60,8 +60,9 @@ def paid(kind: str, r: dict) -> str | bool:
     return kind == "liveChatPaidMessageRenderer" and ((r.get("purchaseAmountText") or {}).get("simpleText") or True)
 
 
-def parse_actions(actions: list, now: float) -> list[tuple[float, str, str, bool | str, str]]:
-    """-> [(ts, author, text, superchat, id)]; superchat = the amount as YouTube shows it ("₹100.00"), True without one, else False"""
+def parse_actions(actions: list, now: float, untold: float | None = None) -> list[tuple[float, str, str, bool | str, str]]:
+    """-> [(ts, author, text, superchat, id)]; superchat = the amount as YouTube shows it ("₹100.00"), True without one, else False.
+    untold = the ts of a message with no time, or one that is minutes away from now (default: now)."""
     out = []
     for a in actions or []:
         item = (a.get("addChatItemAction") or {}).get("item") or {}
@@ -76,7 +77,7 @@ def parse_actions(actions: list, now: float) -> list[tuple[float, str, str, bool
                 text = "superchat"
             if not text:
                 continue
-            ts = now
+            ts = now if untold is None else untold
             try:
                 t = int(r.get("timestampUsec")) / 1e6
                 if abs(now - t) < 180:
@@ -132,11 +133,10 @@ class YouTubeChat(BaseChat):
                               timeout=20)
 
     def _session(self):
-        info = self.resolve()
-        if not info:
+        while not (info := self.resolve()):         # in here: a return counts as a lost connection, and the waits would grow
             self.log.info("youtube chat: no live chat found yet, retrying in 30s")
-            self.stop_evt.wait(30)
-            return
+            if self.stop_evt.wait(30):
+                return
         self.video_id = info["video_id"]
         # try each candidate continuation until one answers with chat content
         data, cont = None, None
@@ -160,7 +160,7 @@ class YouTubeChat(BaseChat):
             if not lcc:
                 raise ConnectionError("chat continuation ended (stream over or restarted)")
             now = time.time()
-            for ts, user, text, sc, mid in parse_actions(lcc.get("actions"), now):
+            for ts, user, text, sc, mid in parse_actions(lcc.get("actions"), now, 0.0 if first else None):
                 if mid and mid in seen:
                     continue
                 if mid:

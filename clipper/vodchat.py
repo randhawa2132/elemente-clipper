@@ -152,7 +152,7 @@ def twitch_replay(video_id: str, start: float, end: float, check=lambda: None, p
     # probe first so a dead video fails fast with a clear reason
     try:
         _retry(lambda: _twitch_page(video_id, start), tries=2, check=check)
-    except ChatUnavailable:
+    except (ChatUnavailable, Cancelled):
         raise
     except Exception as e:  # noqa: BLE001
         raise ChatUnavailable(f"twitch comments request failed: {e}") from e
@@ -272,6 +272,8 @@ def youtube_replay(video_id: str, start: float, end: float, check=lambda: None, 
     # probe: a seek at `start` must answer with a chat continuation
     try:
         d = _retry(lambda: _yt_post(info, video_id, info["token"], int(start * 1000)), tries=2, check=check)
+    except Cancelled:
+        raise
     except Exception as e:  # noqa: BLE001
         raise ChatUnavailable(f"youtube replay request failed: {e}") from e
     if not (d.get("continuationContents") or {}).get("liveChatContinuation"):
@@ -309,6 +311,8 @@ def kick_replay(channel_id, air_start: datetime, start: float, end: float, check
     wins = int((end - start) // KICK_WINDOW) + 1
     try:
         _retry(lambda: _kick_window(channel_id, air_start + timedelta(seconds=start)), tries=2, check=check)
+    except Cancelled:
+        raise
     except Exception as e:  # noqa: BLE001
         raise ChatUnavailable(f"kick chat history request failed: {e}") from e
     done = [0]

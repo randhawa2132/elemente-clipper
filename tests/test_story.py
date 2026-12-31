@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -39,6 +40,12 @@ BET = "agar main ye match haar gaya toh main poora ek raw karela khaunga yahin c
 SETUP = "aur jab tak khatam nahi hoga tab tak main uthunga nahi yahan se ye mera aap sab se pakka waada hai."
 END = "bhai log main haar gaya aur ab ye karela khana padega mujhe poora yahin pe sabke saamne abhi ke abhi."
 END2 = "kitna kadwa hai ye yaar mar gaya main toh zindagi mein dobara kabhi aisi shart nahi lagaunga pakka bol raha hoon."
+
+
+@pytest.fixture(autouse=True)
+def room(monkeypatch):
+    """story.keep keeps nothing on a nearly full disk, and that of this computer can be one."""
+    monkeypatch.setattr(story.shutil, "disk_usage", lambda p: SimpleNamespace(free=1e12, total=2e12, used=1e12))
 
 
 @pytest.fixture

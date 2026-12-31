@@ -375,7 +375,7 @@ def test_the_cutter_renders_both_sides_of_the_test(world, cfg, tmp_path, monkeyp
     w = world()
     back = []
     monkeypatch.setattr(gameplay, "take", lambda *a: ([{"id": "g1", "source_id": "g", "category": "minecraft", "title": "", "channel": "", "url": "", "license": "", "position": "middle", "at": 0.5, "from": 0.0, "file": tmp_path / "g.mp4"}], ""))
-    monkeypatch.setattr(gameplay, "give_back", lambda st, p: back.extend(x["id"] for x in p))
+    monkeypatch.setattr(gameplay, "give_back", lambda st, p, *a: back.extend(x["id"] for x in p))
     monkeypatch.setattr(cutter, "find_face", lambda *a, **k: [0.3, 0.1, 0.2, 0.3])
     monkeypatch.setattr(thumbs, "make", lambda *a: None)
     monkeypatch.setattr(ai, "heuristic_range", lambda ctx, c: (2.0, 8.0))

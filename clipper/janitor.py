@@ -22,10 +22,12 @@ from pathlib import Path
 from . import accounts, captions, notify, secrets, storage, thumbs
 from .config import write_json_atomic
 from . import platform_utils as pu
+from .recorder import MIN_FREE
 from .storage import DONE
 
 log = logging.getLogger("clipper.janitor")
 GRACE_S = 600
+ROOM = 2 * MIN_FREE          # without a USB drive: under this the oldest finished videos are deleted
 KEEP_S = 60
 EVERY_S = 60
 MAKING_S = 7200     # longer than any render with its retries; an older work folder was left by a crash
@@ -77,6 +79,8 @@ def delete_video(cfg, store, clip_id: str) -> int:
     if usb:
         try:
             storage.remove(cfg, "saved", name)
+        except storage.Late:
+            log.warning("the USB drive is slow: %s is deleted later", name)         # the row stays deleted; _repair finishes it
         except OSError:
             store.set_video(clip_id, "", old, idle=False)
             raise
@@ -96,6 +100,7 @@ def delete_video(cfg, store, clip_id: str) -> int:
 # ---------------------------------------------------------------- a copy of the clip list and the settings every night (data/backups)
 BACKUPS = 7
 BACKUP_HOUR = 3
+DAMAGED = ".damaged"
 BACKUP_FILES = ("settings.json", "streams.json", "accounts.json", "audiences.json", "names.json")       # accounts.json holds the names of the secrets, never one of them
 
 
@@ -112,8 +117,11 @@ def make_backup(cfg, now: float) -> Path:
             src.backup(dst)
         for name in BACKUP_FILES:
             with contextlib.suppress(FileNotFoundError):
-                text = (Path(cfg.data_dir) / name).read_text(encoding="utf-8")
-                json.loads(text)
+                text = (Path(cfg.data_dir) / name).read_text(encoding="utf-8", errors="replace")
+                try:
+                    json.loads(text)
+                except ValueError:
+                    name += DAMAGED                 # the clip list and the other files are worth a copy all the same
                 (new / name).write_text(secrets.scrub(text), encoding="utf-8")
         with contextlib.closing(sqlite3.connect(f"file:{new / 'clips.sqlite'}?mode=ro", uri=True)) as c:
             said = c.execute("PRAGMA integrity_check").fetchone()[0]
@@ -180,7 +188,7 @@ class Janitor:
                  and (f := storage.server_file(cfg, c["id"]))]
         if not sizes:
             return
-        msg = f"{len(sizes)} finished video{'s' * (len(sizes) > 1)} ({sum(sizes) / 1e6:.0f} MB) waiting on the server disk. {why}"
+        msg = f"{len(sizes)} finished video{'s' * (len(sizes) > 1)} ({sum(sizes) / 1e6:.0f} MB) waiting on the server disk. {why}" + ("" if usb["set_up"] else " When the disk is nearly full, the oldest ones are deleted.")
         self._warn("%s", msg)
         told = Path(cfg.data_dir) / "usb_notice"           # a file: the limit also holds over restarts
         if not told.exists() or now - told.stat().st_mtime > NOTICE_S:
@@ -212,7 +220,10 @@ class Janitor:
             return
         note = Path(cfg.data_dir) / "backup_failed.json"
         try:
-            log.info("copied the clip list and the settings to %s", make_backup(cfg, now))
+            made = make_backup(cfg, now)
+            log.info("copied the clip list and the settings to %s", made)
+            if bad := [f.stem for f in made.glob("*" + DAMAGED)]:
+                raise ValueError(f"{' and '.join(sorted(bad))} cannot be read. Everything else was copied.")
             note.unlink(missing_ok=True)
         except (OSError, ValueError, sqlite3.Error) as e:
             self.backup_at = now + 3600
@@ -231,6 +242,9 @@ class Janitor:
                 if (storage.server_file(cfg, c["id"]) or copies(cfg, c["id"])) and finished(store, c)]
         self.seen = {i: self.seen.get(i, now) for i in todo}
         usb = storage.status(cfg)
+        nearly_full = lambda: not usb["set_up"] and shutil.disk_usage(cfg.data_dir).free < ROOM        # noqa: E731
+        if nearly_full():                      # nowhere to move them: the oldest go, before recording has to stop
+            self.seen = dict(sorted(self.seen.items(), key=lambda x: (store.get(x[0]) or {}).get("created_wall") or 0))
         if usb["can_save"] and now - self.repaired_at > 3600:
             try:
                 self._repair()
@@ -264,6 +278,9 @@ class Janitor:
                     self._drop_original(clip, f, now)
                 elif clip["path"] and usb["can_save"] and storage.NAME_RE.fullmatch(cid + ".mp4"):
                     n += self._move(clip, f, now)
+                elif clip["path"] and nearly_full() and store.set_video(cid, clip["path"], "", video_bytes=f.stat().st_size):
+                    f.unlink()
+                    log.info("deleted the video of %s: the disk is nearly full and no USB drive is set up", cid)
             except OSError as e:
                 self.seen[cid] = now           # the others go first next time
                 self._warn("%s stays on the server: %s", cid, e)

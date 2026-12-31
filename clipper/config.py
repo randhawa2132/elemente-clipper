@@ -480,6 +480,7 @@ def _sanitize_settings(d: dict) -> dict:
     for path, spec in SETTINGS_SCHEMA.items():
         v = _get_path(out, path)
         if v is None:
+            _del_path(out, path)            # also a null written by hand, which would take the place of the default
             continue
         try:
             _check_value(path, spec, v)
@@ -501,23 +502,24 @@ def update_settings(patch: dict, toml_path=None) -> dict:
         if spec is None:
             raise ValueError(f"unknown or read-only setting: {path}")
         clean[path] = None if v is None else _check_value(path, spec, v)
-    current = read_settings_overrides(strict=True)
-    new = copy.deepcopy(current)
-    notes: list[str] = []
-    for path, v in clean.items():
-        if v is None:
-            _del_path(new, path)
-        else:
-            _set_path(new, path, v)
-    toml_merged = _toml_merged(toml_path)
-    eff = lambda p: (_get_path(new, p) if _get_path(new, p) is not None else _get_path(toml_merged, p))  # noqa: E731
-    if float(eff("clip.min_seconds")) >= float(eff("clip.max_seconds")):
-        raise ValueError("clip.min_seconds must be smaller than clip.max_seconds")
-    lo, hi = eff("instagram.min_minutes_between_posts"), eff("instagram.max_minutes_between_posts")
-    if lo is not None and hi is not None and lo > hi:
-        _set_path(new, "instagram.max_minutes_between_posts", lo)
-        notes.append(f"Instagram max gap raised to {lo} min to match the min gap")
-    write_json_atomic(settings_path(), new)
+    with file_lock(data_dir() / "settings.lock"):          # two changes at once: the second reads what the first wrote
+        current = read_settings_overrides(strict=True)
+        new = copy.deepcopy(current)
+        notes: list[str] = []
+        for path, v in clean.items():
+            if v is None:
+                _del_path(new, path)
+            else:
+                _set_path(new, path, v)
+        toml_merged = _toml_merged(toml_path)
+        eff = lambda p: (_get_path(new, p) if _get_path(new, p) is not None else _get_path(toml_merged, p))  # noqa: E731
+        if float(eff("clip.min_seconds")) >= float(eff("clip.max_seconds")):
+            raise ValueError("clip.min_seconds must be smaller than clip.max_seconds")
+        lo, hi = eff("instagram.min_minutes_between_posts"), eff("instagram.max_minutes_between_posts")
+        if lo is not None and hi is not None and lo > hi:
+            _set_path(new, "instagram.max_minutes_between_posts", lo)
+            notes.append(f"Instagram max gap raised to {lo} min to match the min gap")
+        write_json_atomic(settings_path(), new)
     restart = sorted(p for p in clean if p in RESTART_PATHS)
     return {"changed": sorted(clean), "restart_needed": restart, "notes": notes, "overrides": new}
 

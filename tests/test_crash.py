@@ -6,6 +6,7 @@ import os
 import signal
 import threading
 import time
+import traceback
 
 import pytest
 
@@ -25,8 +26,11 @@ def life(work, end="kill"):
                 from clipper import crash
                 crash.note_stop(work.cfg)
             work(end)
-        finally:
             os._exit(0)
+        except BaseException:  # noqa: BLE001
+            traceback.print_exc()
+        finally:
+            os._exit(1)
     how = os.waitpid(pid, 0)[1]
     assert how == (0 if end == "stop" else signal.SIGKILL), how
 

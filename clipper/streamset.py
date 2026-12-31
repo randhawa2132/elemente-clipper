@@ -144,9 +144,9 @@ class StreamSet:
             self._spawn(s)
             log.info("stream options changed, restarted: %s (%s -> %s)", s.key, restart_sig(old)[3:], restart_sig(s)[3:])
         for s in d["inplace"]:
-            item = self.items[s.key]
+            item, hint = self.items[s.key], self.items[s.key].src.name_hint
             item.src.name_hint, item.src.star, item.src.niche = s.name_hint, bool(s.star), s.niche
-            if s.name_hint:
+            if s.name_hint != hint:             # taken away: the handle, until the platform is asked again
                 item.info.display_name = derive_display_name(item.src, "")
             log.info("stream display options updated live: %s name=%r star=%s niche=%r", s.key, s.name_hint, s.star, s.niche)
         for s in d["added"]:

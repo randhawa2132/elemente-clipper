@@ -1233,7 +1233,7 @@ def test_eight_weeks(world, capsys):
         if day > 1:
             low = min(low, w.view()["left"]) if h % 6 == 0 else low
     per_day = Counter(int(t // DAY) for t, _ in w.asked)
-    assert len(set(w.got)) == len(w.got) and max(per_day.values()) <= 8 and removed not in w.states() or w.states()[removed] == "removed"
+    assert len(set(w.got)) == len(w.got) and max(per_day.values()) <= 8 and w.states().get(removed, "removed") == "removed"
     assert {p.name for p in w.stick.dir.iterdir()} == {i + ".mp4" for i in n}
     with capsys.disabled():
         print(f"\n8 weeks, {clips} clips: weeks (pieces, unused, days, searches so far, downloads so far) {weeks}; unused at the lowest {low}, "

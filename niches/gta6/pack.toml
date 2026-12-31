@@ -10,8 +10,8 @@ extends = "gaming"
 legacy_playbook = true
 
 [match]
-category_regex = '(?i)grand theft auto vi|gta ?(6|vi)\b'
-title_regex = '(?i)grand theft auto vi|gta ?(6|vi)\b'
+category_regex = '(?i)(?:grand theft auto|gta) ?(?:6|vi)\b'
+title_regex = '(?i)(?:grand theft auto|gta) ?(?:6|vi)\b'
 # Only GTA 6: when a stream reports another game (World of Warcraft, Rainbow Six...), its clips use the parent pack
 # (gaming) instead, so they are never judged, titled or tagged as GTA 6.
 game_only = true
@@ -42,7 +42,7 @@ regional_hashtag = "#GTA6India"
 
 [seo]
 keyword = "GTA 6"
-match = '(?i)grand theft auto vi|gta ?(6|vi)\b'
+match = '(?i)(?:grand theft auto|gta) ?(?:6|vi)\b'
 aliases = ["gtavi", "gta6", "grandtheftautovi", "grandtheftauto6"]
 hashtags = ["#GTA6", "#GTAVI"]
 tags = ["GTA 6", "GTA VI", "GTA 6 gameplay", "GTA 6 funny moments", "GTA 6 clips"]

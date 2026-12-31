@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from clipper import config as C, names, niches, scout, trends
+from clipper import growth, config as C, names, niches, scout, trends
 from clipper.store import Store
 
 DAY, START = 86400.0, 1_800_000_000.0
@@ -559,7 +559,7 @@ def test_chance_seldom_removes_an_equal_streamer(monkeypatch):
         for s in range(6):
             for j in range(scout.MIN_POSTS):
                 v, at = f"{s:03d}{j:08d}", START - r.uniform(3, 59) * DAY
-                clips.append({"video_id": v, "stream_key": f"s{s}", "uploaded_wall": at})
+                clips.append({"video_id": v, "stream_key": f"s{s}", "uploaded_wall": at, "created_wall": growth.FIXED})
                 meta[v] = {"published": iso(at), "channel_id": "me", "views": int(r.lognormvariate(3.4, 1.5))}
         monkeypatch.setattr(trends, "_api_enrich", lambda b, k, i, m=meta: m)
         hit += len(scout._few_views(clips, None, "", START))

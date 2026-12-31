@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -247,7 +248,7 @@ def test_render_lock_works_across_processes(cfg):
 
 def test_a_hung_ffmpeg_is_killed_and_frees_the_lock(cfg, tmp_path, media, monkeypatch):
     fake = tmp_path / "ffmpeg"
-    fake.write_text(f"#!/bin/sh\necho $$ >> {tmp_path}/pids\nexec sleep 60\n")
+    fake.write_text(f"#!/bin/sh\necho $$ >> {shlex.quote(str(tmp_path / "pids"))}\nexec sleep 60\n")
     fake.chmod(0o755)
     monkeypatch.setattr(cutter, "FFMPEG", lambda: str(fake))
     monkeypatch.setattr(cutter.pu, "ENCODE_TIMEOUT", 3, raising=False)
@@ -266,7 +267,7 @@ def test_a_hung_ffmpeg_is_killed_and_frees_the_lock(cfg, tmp_path, media, monkey
 @pytest.mark.parametrize("codec", ["h264_nvenc", None])
 def test_an_ffmpeg_killed_for_memory_gets_one_more_try_and_no_more(cfg, tmp_path, media, monkeypatch, codec):
     fake = tmp_path / "ffmpeg"
-    fake.write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/runs\nkill -9 $$\n')
+    fake.write_text(f'#!/bin/sh\necho "$*" >> {shlex.quote(str(tmp_path / "runs"))}\nkill -9 $$\n')
     fake.chmod(0o755)
     cutter.pu.reset_encoder_cache()
     monkeypatch.setattr(cutter, "FFMPEG", lambda: str(fake))
@@ -405,7 +406,7 @@ def test_low_frame_rate_and_a_recording_that_ends_early(cfg, tmp_path):
 @pytest.mark.skipif(not shutil.which("setpriv"), reason="needs setpriv (Linux)")
 def test_ffmpeg_dies_with_a_killed_clipper(tmp_path):
     fake = tmp_path / "ffmpeg"
-    fake.write_text(f"#!/bin/sh\necho $$ > {tmp_path}/pid\nexec sleep 60\n")
+    fake.write_text(f"#!/bin/sh\necho $$ > {shlex.quote(str(tmp_path / "pid"))}\nexec sleep 60\n")
     fake.chmod(0o755)
     code = ("import sys; from pathlib import Path; from clipper import platform_utils as pu; pu.configure_ffmpeg(slot_dir=sys.argv[2])\n"
             "pu.run_ffmpeg(pu.low_priority_cmd([sys.argv[1], '-i', 'x', 'y']))")

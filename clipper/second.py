@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from . import ai, platform_utils as pu
+from . import ai, platform_utils as pu, thumbs
 from .config import find_bin
 
 ON = True               # False = no second look, and no AI question for it
@@ -96,7 +96,7 @@ def read(text: str) -> dict:
 def shorter(d: dict, seen: dict, words, wlen: float, lo: float) -> float | None:
     """Where the clip stops when the second judge would stop earlier and what follows is silent for long or about something else,
     or when the end breaks off and the judge names a finished sentence. Window seconds, None = as it is.
-    Never before the second after the first judge's payoff, never without the line that proves the title or a quote in it."""
+    Never before the second after the first judge's payoff, never without the line that proves the title, a quote in it or a word of it."""
     start, end, pay, stop = d["start"], d["end"], d.get("payoff"), seen.get("stop")
     said = [w for w in words if w[2] > start and w[1] < end]
     if pay is None or stop is None or seen.get("payoff") != "inside" or not lo <= stop < end - start - (seen.get("end") != "cut"):
@@ -110,9 +110,12 @@ def shorter(d: dict, seen: dict, words, wlen: float, lo: float) -> float | None:
     if not broken and quiet < SILENT and seen.get("rest") != "unrelated" or last >= 0 and not ai.ends_sentence(words, last):
         return None                         # a long end is better than half a sentence
     plain = lambda t: " ".join(re.findall(r"[^\s.,!?\"'\u201c\u201d\u0964\u2026]+", str(t).lower()))      # noqa: E731
-    text = lambda to: plain(" ".join(w[0] for w in said if w[1] < to))      # noqa: E731
-    kept = [plain(x) for x in (d.get("title_proof") or "", *re.findall(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', d.get("title") or "")) if x]
-    return at if max(pay + 0.5, start + lo) <= at < end - (0.1 if broken else 1) and all(k in text(at) for k in kept if k in text(end)) else None
+    text = lambda to: f" {plain(' '.join(w[0] for w in said if w[1] < to))} "      # noqa: E731
+    proof = re.split(r"…|\.{3}|\[[\d.\s-]+\]", d.get("title_proof") or "")           # in pieces and with times, as ai.title_problems takes it
+    kept = [plain(x) for x in (*proof, *re.findall(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', d.get("title") or "")) if re.search(r"\w", x)]
+    if thumbs.lost(d.get("title") or "", said, at):
+        return None                         # the title names something that is only said behind the cut, also when it has no proof
+    return at if max(pay + 0.5, start + lo) <= at < end - (0.1 if broken else 1) and all(f" {k} " in text(at) for k in kept) else None      # not found = it cannot be protected: no cut
 
 
 def look(cfg, src: Path, a_off: float, d: dict, words, work: Path, crop: str) -> dict:

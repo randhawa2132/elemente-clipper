@@ -152,7 +152,7 @@ def export_clips(cfg, store, ids: list[str] | None, dest: Path | None = None) ->
         if n == 0:
             dest.mkdir(parents=True, exist_ok=True)
         n += 1
-        mp4 = dest / (clip_filename(c, n) + ".mp4")
+        mp4 = dest / f"{clip_filename(c, n)}-{c['id']}.mp4"       # the id: another export of the same day may have the same title
         shutil.copy2(src, mp4)
         mp4.with_suffix(".txt").write_text(social_caption(c, cfg) + "\n", encoding="utf-8")
         thumb = cfg.clips_dir / c["id"] / "thumb.jpg"

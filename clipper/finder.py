@@ -58,6 +58,8 @@ SEEDS = ("UC0KcdakmljclXQINg5QJ6jQ", "UCTGjE7hWuBRNqU-OnVSzq3Q", "UCbVQhpMxL5uSo
 WORDS = {"asmr": "slime soap cutting asmr no talking", "subway": "subway surfers gameplay no copyright",
          "minecraft": "minecraft parkour gameplay no copyright", "gta": "gta 5 driving gameplay no copyright",
          "gta_mini": "gta 5 mega ramp gameplay no copyright", "roblox": "roblox parkour gameplay no copyright", "temple": "temple run 2 gameplay"}
+OWN = {"roblox": ""}            # searched only with words of the user's own: none of 85 videos was free to use (30 December)
+OWN_NOTE = "Clipper searches for Roblox only with your own words."
 DARES = {"subway": " no coin challenge", "minecraft": " challenge", "roblox": " challenge", "gta": " challenge", "temple": " challenge"}
 DARE = re.compile(r"\bchallenge\b|\bno (coins?|jump(ing)?|floor|roll(ing)?|hoverboards?|death)\b|\b(0|zero) coins?\b|\bwithout (jumping|coins?|dying|falling)\b", re.I)
 ASMR = 1                        # days of unused ASMR that are kept, only for when the games run out (the owner's order of 31 December)
@@ -314,7 +316,11 @@ def retire(cfg, store, now: float) -> int:
                                   "AND p.uses>0 AND (p.last_used<? OR p.last_used>?) ORDER BY p.last_used DESC, p.id", now - 3600, now) if p["id"] not in waiting]       # an hour: a clip that is being made is not in the list yet
     go = go[max(NEWEST, _short(cfg, store)):]
     st = storage.status(cfg) if go else {}
-    return _delete(cfg, store, go[::-1]) if st.get("connected") and (st["can_save"] or "free" in st["why"]) else 0      # a full drive can delete, a read-only one cannot
+    if not (st.get("connected") and (st["can_save"] or "free" in st["why"])):      # a full drive can delete, a read-only one cannot
+        return 0
+    for vid in {p["source_id"] for p in go}:            # not loaded again for its missing pieces: the deleted ones would come back and be shown twice
+        store._run("UPDATE gameplay_sources SET done=1 WHERE id=?", (vid,))
+    return _delete(cfg, store, go[::-1])
 
 
 # ---------------------------------------------------------------- one step
@@ -413,8 +419,8 @@ def _plan(cfg, store, s: dict, run: dict, now: float) -> bool:
     if not ai.status(cfg)["ready"]:
         return _close(cfg, store, run, now, False, "Clipper needs its AI to check the pictures. Connect it in Settings, AI.")
     words = {**WORDS, **(s.get("words") or {})}
-    # the main game first; Roblox only with words of the user's own: none of 85 videos was free to use (30 December)
-    cats = sorted((c for c in WORDS if c not in off and (c != "roblox" or c in (s.get("words") or {}))), key=lambda c: c != "subway")
+    # the main game first
+    cats = sorted((c for c in WORDS if c not in off and (c not in OWN or c in (s.get("words") or {}))), key=lambda c: c != "subway")
     # one search a kind, every second run for those with a challenge. Subway Surfers get two: portrait videos are rare and have to be asked for by name. 7 a day
     seen = [r["channel_id"] for r in _rows(store, "SELECT channel_id FROM gameplay_found WHERE state='used' AND channel_id!='' GROUP BY channel_id ORDER BY COUNT(*) DESC, channel_id")]
     no = {r["id"] for r in _rows(store, "SELECT id FROM gameplay_found WHERE state='blocked'")}
@@ -676,7 +682,7 @@ def _add_next(cfg, store, s: dict, run: dict, now: float) -> bool:
             e = json.loads(r["stock"])
             with vod._txn(cfg) as jobs:
                 vod.add_job(jobs, kind="gameplay", prio=PRIO, url=e["parts"][0]["url"], vid=r["id"], platform="stock", category=r["category"], permission=False, found=True, stock=e)
-            return True
+            return _stopped(cfg)
         out = gameplay.submit(cfg, store, ["https://www.youtube.com/watch?v=" + r["id"]], r["category"], prio=PRIO, found=True,
                               small=bool(r["small"]), longest=MAX_LEN, least=SMALL)
     except GameplayError:                               # the drive went away
@@ -684,6 +690,14 @@ def _add_next(cfg, store, s: dict, run: dict, now: float) -> bool:
         return False
     if out["refused"]:
         _mark(store, r["id"], "skipped", "already here", now)
+    return _stopped(cfg)
+
+
+def _stopped(cfg) -> bool:
+    """After a download was put into the queue: a Stop that came just before did not see it. Always True."""
+    if _state(cfg).get("stop"):
+        for j in _found_jobs(cfg):
+            vod.cancel(cfg, j["id"])
     return True
 
 
@@ -950,7 +964,7 @@ def view(cfg, store, d: dict) -> dict:
     d["finder"] = {"on": bool(cfg.gameplay.auto_find), "busy": bool(run or s.get("asked")), "text": text, "until": until,
                    "next": max(s.get("next") or 0, now) if s.get("next") else _slot(cfg, now), "last": last.get("at"), "why": last.get("why", ""),
                    "added": added, "skipped": skipped, "days": cfg.gameplay.find_days, "at": cfg.gameplay.find_at,
-                   "categories": [{"id": c, "name": CATEGORIES[c], "on": c not in (s.get("off") or []), "words": (s.get("words") or {}).get(c, WORDS[c]), "left": d_left.get(c, 0),
+                   "categories": [{"id": c, "name": CATEGORIES[c], "on": c not in (s.get("off") or []), "words": (s.get("words") or {}).get(c, {**WORDS, **OWN}[c]), "note": OWN_NOTE if c in OWN else "", "left": d_left.get(c, 0),
                                    **results.get(CATEGORIES[c], {"posts": 0})} for c in WORDS],
                    "enough": growth.RULE_N, "gemini": gemini.view(cfg), "pexels": {"on": bool(stock.key()), "note": s.get("pexels") or ""},
                    "blocked": _rows(store, "SELECT id, channel FROM gameplay_found WHERE state='blocked' ORDER BY channel")}
@@ -1001,8 +1015,9 @@ def act(cfg, store, p: dict) -> dict:
         if not isinstance(cats, dict) or not all(c in WORDS and isinstance(x, dict) and isinstance(x.get("words"), str) for c, x in cats.items()):
             raise GameplayError("Reload the page and try again.")
         s = _state(cfg)
-        words = {**(s.get("words") or {}), **{c: _text(x["words"], 80) or WORDS[c] for c, x in cats.items()}}
-        _put(cfg, words={c: w for c, w in words.items() if w != WORDS[c]})
+        ready = {**WORDS, **OWN}
+        words = {**(s.get("words") or {}), **{c: _text(x["words"], 80) or ready[c] for c, x in cats.items()}}
+        _put(cfg, words={c: w for c, w in words.items() if w != ready[c]})
     elif what == "keep":
         if not store._changed("UPDATE gameplay_found SET keep=? WHERE id=? AND state='used'", (p.get("keep") is True, i)):
             raise GameplayError("This video is not in the library any more.")

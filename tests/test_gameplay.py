@@ -46,6 +46,13 @@ def ff(*args):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *map(str, args)], check=True)
 
 
+def until(ready, seconds=60):
+    end = time.monotonic() + seconds
+    while not ready():
+        assert time.monotonic() < end, "it did not start"
+        time.sleep(0.05)
+
+
 @pytest.fixture(scope="module")
 def media(tmp_path_factory):
     """tall: 62 s portrait, top red, middle green, bottom blue. wide: 31 s. turned: portrait stored lying down."""
@@ -398,8 +405,7 @@ def test_a_past_stream_goes_first_and_the_download_resumes(cfg, store, stick, yt
     out = []
     t = threading.Thread(target=lambda: out.append(go(cfg, store)))
     t.start()
-    while not list((cfg.data_dir / "vods").glob("*/src.mp4.part")):
-        time.sleep(0.05)
+    until(lambda: list((cfg.data_dir / "vods").glob("*/src.mp4.part")))
     v = vod.submit(cfg, "https://www.twitch.tv/videos/123456")
     t.join(8)
     assert out and out[0]["status"] == "queued" and "Paused" in out[0]["stage"]
@@ -426,8 +432,7 @@ def test_cancel_stops_and_leaves_nothing_on_the_server(cfg, store, stick, yt, qu
     g = add(cfg, store)
     t = threading.Thread(target=go, args=(cfg, store))
     t.start()
-    while not list((cfg.data_dir / "vods").glob("*/src.mp4.part")):
-        time.sleep(0.05)
+    until(lambda: list((cfg.data_dir / "vods").glob("*/src.mp4.part")))
     vod.cancel(cfg, g)
     t.join(8)
     assert vod.get_job(cfg, g)["status"] == "cancelled" and not (cfg.data_dir / "vods" / g).exists() and not gameplay.view(cfg, store)["jobs"]
@@ -1085,8 +1090,7 @@ def test_a_cancelled_download_leaves_nothing_running(tmp_path):
     assert not alive() and not (tmp_path / "download.pid").exists()
     child.unlink()
     p = subprocess.Popen([str(script), str(tmp_path)], start_new_session=True)      # as left behind by a killed server
-    while not (child.exists() and child.read_text().strip()):
-        time.sleep(0.05)
+    until(lambda: child.exists() and child.read_text().strip())
     (tmp_path / "download.pid").write_text(str(p.pid))
     vod._end_group(tmp_path / "download.pid")
     p.wait(5)

@@ -432,18 +432,18 @@ def test_a_vanished_video_counts_only_on_a_public_channel_and_after_the_second_l
     assert not makers._stops(cfg)
 
 
-def test_streams_go_first_whatever_the_score(w, cfg, monkeypatch):
+def test_after_one_a_day_streams_go_first_whatever_the_score(w, cfg, monkeypatch):
     a, b = maker(w, score=10), maker(w, "o1", OTHER, "Other", score=9.5)
     live = [w.clip("youtube-a", score=5.5) for _ in range(3)] + [w.clip("vod-youtube-b", score=5.5, origin="vod")]
     order = lambda: [c["id"] for c, _p in posting.rank(cfg, w.acct(), w.store, w.now)]      # noqa: E731
-    assert set(order()[:4]) == {*live} and set(order()[4:]) == {a, b}
+    assert order()[0] == a and set(order()[1:5]) == {*live} and order()[5] == b
     real = growth.explores
     monkeypatch.setattr(growth, "explores", lambda *x: True)
-    assert set(order()[:4]) == {*live}, "also in the 1 in 5"
+    assert order()[0] == a and set(order()[1:5]) == {*live}, "also in the 1 in 5"
     monkeypatch.setattr(growth, "explores", real)
     w.run(0.9)
     sent = [i for _t, i in w.sent]
-    assert set(sent[:4]) == {*live} and len(sent) == 6, "not even to have another streamer than the last post"
+    assert sent[0] == a and set(sent[1:5]) == {*live} and len(sent) == 6, "not even to have another streamer than the last post"
 
 
 def test_no_job_starts_or_goes_on_after_the_switch(w, cfg, monkeypatch):

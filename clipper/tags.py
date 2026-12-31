@@ -227,7 +227,7 @@ class Fit:
         self.setting = setting
         self.languages = [("english", "en"), ("hinglish", "hi"), *((v.lower(), k) for k, v in audience.LANGS.items())]
         self.about, self.general, self.blocked = set(about), general_tags(pack), set()
-        self.lang = speech_lang(ctx) if ctx.get("words") else ""            # nobody speaks: no language tag
+        self.lang = speech_lang({**ctx, "words": words}) if words else ""            # nobody speaks: no language tag
         self.indian = bool({self.lang, (ctx.get("lang") or "").lower()} & _INDIAN)
         self.funny = not theme or theme in ("funny", "fail", "npc", "chaos") or (humor or 0) >= 6
         self.listed, self.shown = _name_parts(known), set(map(norm, about))
@@ -235,6 +235,9 @@ class Fit:
         text = " ".join(w[0] for w in words)
         ws = [norm(hinglish.romanize(w)) for w in text.split()] + ["|"] + [norm(w) for w in text.split()]
         self.said = {"".join(ws[i:i + n]) for n in (1, 2, 3) for i in range(len(ws)) if all(ws[i:i + n])}
+
+    def _fits(self, t: str) -> bool:
+        return _shows(t, self.setting) and (self.funny or not _FUNNY.search(t))
 
     def why(self, tag: str) -> str:
         """The reason this tag is true for the clip, '' when it is not."""
@@ -244,11 +247,12 @@ class Fit:
         for p, n in self.listed:            # a listed name anywhere in the tag must be somebody this clip is about
             if (t.startswith(p) if (p, n) in self.short else p in t):
                 rest = t.replace(p, "", 1)
-                return "name" if n in self.about and (rest in _FILL or rest in self.general or self.why(rest)) else ""
+                return "name" if n in self.about and self._fits(rest) and (rest in _FILL or rest in self.general or self.why(rest)) else ""
         for name, code in self.languages:
             if t.startswith(name):
-                return "language" if code == self.lang and (t[len(name):] in _FILL or t[len(name):] in self.general) else ""
-        if not _shows(t, self.setting) or (_FUNNY.search(t) and not self.funny) or (t.startswith("indian") and not self.indian):       # IShowSpeed is no "indian gaming"
+                rest = t[len(name):]
+                return "language" if code == self.lang and self._fits(rest) and (rest in _FILL or rest in self.general) else ""
+        if not self._fits(t) or (t.startswith("indian") and not self.indian):       # IShowSpeed is no "indian gaming"
             return ""
         return "general" if t in self.general else "game" if t in self.shown else "said" if len(t) > 2 and t in self.said else ""
 

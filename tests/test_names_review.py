@@ -275,7 +275,7 @@ def test_the_name_form_takes_a_type_and_spellings(api, cfg, pack):  # noqa: F811
     ("Carry plays 🇮🇳", "Carry plays 🇮🇳"), ("Carry 🤦🏽‍♂️", "Carry 🤦🏽‍♂️"), ("Carry 👍🏽", "Carry 👍🏽"), ("Carry ❤️", "Carry ❤️"),
     ("Carry 😂 plays 😭 GTA 🔥🇮🇳👨‍👩‍👧", "Carry 😂 plays GTA")])
 def test_joined_emoji_stay_whole(title, want):
-    assert ai.fix_title(title, {}) == want and ai.fix_social(title) == want
+    assert ai.fix_title(title, {}) == want and ai.fix_social(title, {}) == want
     assert ai._drop_worn_emoji("Carry 🇮🇳", ["x 🇮🇳"] * 5) == "Carry"
 
 

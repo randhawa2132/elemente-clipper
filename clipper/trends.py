@@ -1494,7 +1494,7 @@ def _watches(p: dict, row: dict) -> bool:
     """Does this niche study this watchlist channel? A row without a niche is shared, except that a niche with its own seed
     channels skips the built-in ones (they are English clip channels)."""
     n = row.get("niche")
-    if not n and p.get("language", "") not in ("", "en"):
+    if not n and row.get("source") != "user" and p.get("language", "") not in ("", "en"):
         return False
     return n == p["niche"] if n else not p.get("seed_handles") or p["niche"] == "default" or row.get("source") == "user"
 
@@ -1708,6 +1708,7 @@ def collect(cfg, store=None, use_api: bool = True, use_ai: bool = False, profile
     for v, still in (_read_json(cfg.data_dir / "frozen-before.json", {}) if ours else {}).items():      # old posts whose start was measured (growth.py)
         if v in ours:
             ours[v]["clean"] = still <= LONGEST_OPEN
+    others = own_posts(store).keys() - ours.keys()          # made for other viewers: no measure for these
     entries: dict[str, tuple] = {}
     for row, feed, err in _feeds([{"channel_id": oid, "handle": h} for oid, h in own_map.items()], bud, key, meta_cache):
         oid, ohandle = row["channel_id"], row["handle"]
@@ -1716,7 +1717,8 @@ def collect(cfg, store=None, use_api: bool = True, use_ai: bool = False, profile
             log.warning("own channel feed failed: %s", own_err)
             continue
         for en in feed["entries"]:
-            entries[en["video_id"]] = (en, {"handle": ohandle}, feed["title"], oid)
+            if en["video_id"] not in others:
+                entries[en["video_id"]] = (en, {"handle": ohandle}, feed["title"], oid)
     meta = _api_enrich(bud, key, [*entries, *ours], meta_cache) if key else {}
     for vid, m in meta.items():
         if vid not in entries:
@@ -2924,6 +2926,7 @@ def _run_locked(cfg, store, use_ai, apply) -> dict:
     except Exception as e:  # noqa: BLE001
         res["status"], res["error"] = "error", mask_key(str(e) if isinstance(e, RuntimeError) else f"{e.__class__.__name__}: {e}", key)[:300]
         log.exception("trend radar run failed")
+        res.update({k: prev_latest.get(k) or res[k] for k in ("winners", "niches", "hot_sources", "rising_creators") if not res[k]})         # what was found last time stays
     C.write_json_atomic(_p(cfg, "latest.json"), res)
     _history(cfg, {"ran_at": ran_at, "status": res["status"], "items": res["counts"].get("items", 0),
                    "winners": res["counts"].get("winners", 0), "applied": res["status"] == "applied",

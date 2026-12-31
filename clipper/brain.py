@@ -198,8 +198,11 @@ def senses_for_clip(ctx: dict, start: float, end: float) -> dict | None:
 # ---------------------------------------------------------------------------------------------- 2. the judge image
 def _grab(src, ss: float, dur: float, fps: str, width: int, outdir: Path, prefix: str) -> list[Path]:
     outdir.mkdir(parents=True, exist_ok=True)
-    cmd = [find_bin("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{max(0.0, ss):.2f}",
-           "-t", f"{dur:.2f}", "-i", str(src), "-vf", f"fps={fps},scale={width}:-2", "-q:v", "5",
+    ss = max(0.0, ss)
+    pre = min(ss, S.PRE_ROLL)
+    # round=up: the picture of that second. The default takes one from half a step later, 5 s in the overview
+    cmd = [find_bin("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-dts_delta_threshold", "1000000", "-reinit_filter:v", "0", "-ss", f"{ss - pre:.3f}",
+           "-t", f"{dur + pre:.3f}", "-i", str(src), "-vf", f"trim=start={pre:.3f},setpts=PTS-{pre:.3f}/TB,fps={fps}:start_time=0:round=up,scale={width}:-2", "-q:v", "5",
            str(outdir / f"{prefix}_%03d.jpg")]
     run_ffmpeg(low_priority_cmd(cmd), "judge frames", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, **popen_kwargs())
     return sorted(outdir.glob(f"{prefix}_*.jpg"))
@@ -457,6 +460,7 @@ def transcript_scan(cfg, pack, words, dur: float, lang: str = "en", ask=None, ch
     hi = niches.clip_limits(cfg, pack)[1]
     parts = transcript_parts(dur)
     found: list[dict] = []
+    asked = failed = 0
     for i, (a, b) in enumerate(parts):
         check()
         lines = _fmt_lines(words, a, b)
@@ -468,18 +472,22 @@ def transcript_scan(cfg, pack, words, dur: float, lang: str = "en", ask=None, ch
         note = "" if (lang or "en") == "en" else ("\n" + aimod.transcript_note(lang, " ".join(lines), str(cfg.captions.hindi))
                                                   + " Wording can be rough.")
         prompt = scan_prompt(pack, lines, b - a, lo, hi, note, fence)
+        asked += 1
         try:
             reply = ask(prompt)
         except Exception as e:  # noqa: BLE001
             if re.search(r"exited (143|-15|130|-2)\b", str(e)):
                 raise
             log.warning("transcript scan part %d/%d failed: %s", i + 1, len(parts), str(e)[:160])
+            failed += 1
             continue
         segs = validate_segments(parse_segments(reply), b - a, lo, hi)
         log.info("transcript scan part %d/%d (%.0f-%.0fs): %d segments", i + 1, len(parts), a, b, len(segs))
         for sg in segs:
             found.append({**sg, "start": round(sg["start"] + a, 2), "end": round(sg["end"] + a, 2)})
         progress((i + 1) / len(parts))
+    if asked and failed == asked:           # not the same as a transcript without a good moment
+        raise RuntimeError("Claude answered none of the questions about the transcript")
     return dedupe_segments(found)
 
 

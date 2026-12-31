@@ -66,7 +66,7 @@ def as_if(cfg, sid: str, text: str = "", titles: str = ""):
 
 def mark(cfg) -> list[str]:
     """What a captured moment or a queued video keeps, so that a switch in between does not give it to other viewers."""
-    return [cfg.niche.default, str(cfg.captions.hindi), cfg.ai.title_language]
+    return [cfg.niche.default, str(cfg.captions.hindi) or current(cfg)["text"], cfg.ai.title_language]          # an empty form would follow a later change
 
 
 def marked(cfg, m):

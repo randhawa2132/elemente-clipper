@@ -259,7 +259,7 @@ HTML = r"""
   <div class="csave"><button data-save="fill" type="button">Save</button><span class="cmsg" id="m-fill" role="status"></span></div></div>
  <div class="sub"><h3>New videos of big creators</h3>
   <label class="chk"><input type="checkbox" id="v-makers"> Let Clipper cut new videos of big creators who do not stream</label>
-  <div class="help">When a new video of one of them does well, Clipper makes up to 3 clips of it: at most 2 videos and 2 posts a day, only when no clip of a stream is ready, always with the creator's name and a link to the video. When YouTube takes one down, blocks or refuses it, that account posts no more of them until you start it again.</div>
+  <div class="help">When a new video of one of them does well, Clipper makes up to 3 clips of it: at most 2 videos and 2 posts a day. The first post of a day goes ahead of the usual clips of your streamers, but behind big moments and the next part of a story. The second one only goes out when no clip of a stream is ready. Always with the creator's name and a link to the video. When YouTube takes one down, blocks or refuses it, that account posts no more of them until you start it again.</div>
   <div class="csave"><button data-save="makers" type="button">Save</button><span class="cmsg" id="m-makers" role="status"></span></div>
   <div class="err" id="mk-stop" hidden></div>
   <div class="help" id="mk-quiet" role="status" hidden></div>
@@ -635,7 +635,7 @@ function renderStreams(){
  $("#st-body").innerHTML=rows.map(rowHtml).join("")||`<tr><td colspan="11" class="help">${f?"No streamer matches.":"No streamers yet. Add the first one above."}</td></tr>`;
  const on=streams.filter(s=>s.enabled).length,live=streams.filter(s=>s.live===true).length;
  $("#st-sum").textContent=`${on} of ${streams.length} watched${watcher.running?`, ${live} live now`:""}`}
-function gotStreams(d){streams=d.streams;watcher=d.watcher||watcher;renderScout(d.scout);window.__force=true;renderStreams();window.__force=false}
+function gotStreams(d,force=true){streams=d.streams;watcher=d.watcher||watcher;renderScout(d.scout);window.__force=force;renderStreams();window.__force=false}
 function renderScout(c){if(!c)return;$("#sc-on").checked=c.auto;
  $("#sc-help").textContent=`${c.on} of ${c.max} places are taken. `+(!c.auto?"Off: only you change the list. Clipper still listens once to a streamer you add, to find out the language.":!c.ready?"Clipper needs a YouTube key to look for streamers. Save one under Settings, Trends.":`Clipper looks once a day and fills free places. After the first selection it makes at most 2 changes a week. Streamers you added are never deleted. Starred ones are never touched.`);
  const line=(b,t)=>`<div class="conn-row"><b>${esc(b)}</b><span>${esc(t)}</span></div>`,verb={added:"Added",removed:"Removed",off:"Switched off"};
@@ -671,7 +671,7 @@ $("#st-body").addEventListener("click",async e=>{const b=e.target.closest("butto
   try{const r=await post("/api/streams",{action:"delete",key});toast(r.message);gotStreams(r);await askWaiting(key,r)}catch(err){toast(err.message,true)}return}
  b.disabled=true;
  try{const r=await post("/api/streams",{action:"update",key,changes:{name:tr.querySelector(".sn").value,lang:tr.querySelector(".sl").value,niche:tr.querySelector(".sx").value,star:tr.querySelector(".ss").checked,min_messages:tr.querySelector(".sm").value===""?null:Number(tr.querySelector(".sm").value),enabled:tr.querySelector(".se").checked}});
-  toast(r.message);gotStreams(r);if(s.enabled)await askWaiting(key,r)}catch(err){toast(err.message,true);b.disabled=false;tr.querySelector(".se").checked=s.enabled}});
+  toast(r.message);tr.classList.remove("dirty");gotStreams(r,false);if(s.enabled)await askWaiting(key,r)}catch(err){toast(err.message,true);b.disabled=false;tr.querySelector(".se").checked=s.enabled}});
 
 // ---------- past streams (VOD)
 const DONE=["done","finished","complete","completed","failed","error","cancelled","canceled"];
@@ -784,7 +784,7 @@ function gfDraw(f){$("#gf-on").checked=f.on;const when=f.until?f.text.replace("{
  const d=$("#gf-new");d.hidden=!n;d.firstChild.textContent="What was added";d.lastChild.replaceChildren(...f.added.map(x=>el("div",{class:"help",text:`${x.title} · from ${x.channel} · ${gpN(x.pieces)}`})));
  const b=$("#gf-go");b.textContent=f.busy?"Stop search":"Find now";b.dataset.a=f.busy?"stop":"now";
  const c=$("#gf-cats");if(!c.children.length)c.append(...f.categories.map(x=>{const t=el("input",{type:"text",class:"cp-in",maxlength:"80",id:"gf-w-"+x.id});t.value=x.words;
-  const r=el("div",{class:"fld"},el("label",{for:t.id,text:x.name}),t);r.dataset.c=x.id;return r}));
+  const r=el("div",{class:"fld"},el("label",{for:t.id,text:x.name}),t,...(x.note?[el("div",{class:"help",text:x.note})]:[]));r.dataset.c=x.id;return r}));
  const G=f.gemini,P=f.pexels;for(const [p,x,n] of [["gm",G,"Gemini"],["px",P,"Pexels"]]){$(`#${p}-rm`).hidden=!x.on;$(`#${p}-key`).placeholder=x.on?"Paste a new key to replace it":`Paste ${n} API key`}
  $("#px-now").textContent=P.on?(P.note||"Key saved."):"No key saved.";
  $("#gm-now").textContent=G.on?(G.note||`Key saved. Gemini watched ${G.minutes} of ${G.limit} minutes today.`):"No key saved.";
@@ -1358,7 +1358,7 @@ FEED_JS = r"""
 (()=>{
 const list=document.getElementById("list"),bar=document.getElementById("fbar");
 const mk=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-let slides=[],idx=0,curId="",muted=true,io=null;
+let slides=[],rest=[],idx=0,curId="",muted=true,io=null;
 const fstat=document.getElementById("fstat"),fnich=document.getElementById("fnich"),fsort=document.getElementById("fsort"),fcnt=document.getElementById("fcnt");
 fsort.value=feedSort;
 fsort.onchange=()=>{feedSort=fsort.value;saveF();render()};
@@ -1366,8 +1366,9 @@ fnich.onchange=()=>{nicheF=fnich.value;saveF();render()};
 fstat.onchange=()=>{cur=fstat.value;location.hash=cur;lastSig="";showN=PAGE_N;load(true)};
 function ensureSrc(v){if(v&&!v.getAttribute("src")&&v.dataset.src){v.preload="auto";v.src=v.dataset.src}}
 function vidOf(i){return slides[i]?slides[i].querySelector("video"):null}
-function setCount(){fcnt.textContent=slides.length?(idx+1)+" / "+slides.length:"0"}
-function activate(i){if(i<0||i>=slides.length)return;idx=i;curId=slides[i].dataset.id;
+function setCount(){fcnt.textContent=slides.length?(idx+1)+" / "+(slides.length+rest.length):"0"}
+function addSlides(n){for(const c of rest.splice(0,n)){const s=slide(c);slides.push(s);list.append(s);if(io)io.observe(s)}}
+function activate(i){if(i<0||i>=slides.length)return;idx=i;curId=slides[i].dataset.id;if(i>=slides.length-5)addSlides(300);
  slides.forEach((s,k)=>{const v=s.querySelector("video");if(!v)return;
   if(k===i){ensureSrc(v);v.muted=muted;const p=v.play();if(p&&p.catch)p.catch(()=>{})}else if(!v.paused)v.pause()});
  ensureSrc(vidOf(i+1));setCount()}
@@ -1422,7 +1423,7 @@ window.feedRender=(shown,filtered)=>{
  list.querySelectorAll("video").forEach(v=>v.pause());
  list.replaceChildren();slides=[];
  if(!shown.length){list.append(mk("div","empty",filtered?"No clips match these filters.":"Nothing here."));fcnt.textContent="0";return}
- for(const c of shown.slice(0,300)){const s=slide(c);slides.push(s);list.append(s)}
+ rest=[...shown];addSlides(Math.max(300,keepIdx+10));
  let ti=slides.findIndex(s=>s.dataset.id===keepId);if(ti<0)ti=Math.min(keepIdx,slides.length-1);
  list.style.scrollSnapType="none";list.scrollTop=ti*list.clientHeight;
  io=new IntersectionObserver(es=>{for(const e of es){

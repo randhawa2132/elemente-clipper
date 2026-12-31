@@ -3,6 +3,7 @@ The per-account posting threads live in posting.py."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import logging
 import time
@@ -159,7 +160,10 @@ def credentials_for(cfg, acct: dict):
     from google.auth.exceptions import RefreshError, TransportError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
-    raw = secrets.get(acct.get("secret") or "")
+    try:
+        raw = secrets.get(acct["secret"]) if acct.get("secret") else None
+    except secrets.SecretError as e:
+        raise NotReached(f"The sign-in could not be read: {e}.") from None
     if not raw:
         raise SetupNeeded(f"{acct.get('name') or acct['id']} is not connected to Google yet. Connect it on the Accounts page.")
     try:
@@ -172,9 +176,11 @@ def credentials_for(cfg, acct: dict):
         try:
             creds.refresh(Request())
         except (RefreshError, TransportError) as e:
+            if secrets.has(acct["secret"]) and secrets.get(acct["secret"]) != raw:      # the user signed in again meanwhile
+                return credentials_for(cfg, acct)
             raise _sign_in_error(acct, e) from None
-        secrets.set(acct["secret"], creds.to_json())
-        return creds
+        # not over a new sign-in, and not back after the account was removed: then what is stored now counts
+        return creds if secrets.replace(acct["secret"], raw, creds.to_json()) else credentials_for(cfg, acct)
     raise SetupNeeded(f"{acct.get('name') or acct['id']} needs to be reconnected to Google.")
 
 
@@ -213,6 +219,7 @@ def get_credentials(cfg, interactive: bool = False, channel: str | None = None):
         raw = secret.read_text(encoding="utf-8")
         secrets.set("google:client_secret", raw)
     flow = InstalledAppFlow.from_client_config(json.loads(raw), scopes=SCOPES_SIGNIN)
+    os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")     # an unticked permission is no crash, it is looked at below
     creds = flow.run_local_server(port=0)
     stored, got = granted(creds)
     if SCOPES[0] not in got:
@@ -312,10 +319,10 @@ def quiet_until(yt, now: float | None = None) -> float | None:
         dt = datetime.fromtimestamp(now or time.time(), tz)
         ah, am = map(int, a.split(":"))
         bh, bm = map(int, b.split(":"))
+        start = dt.replace(hour=ah % 24, minute=am, second=0, microsecond=0)        # 24:00 is midnight
+        end = dt.replace(hour=bh % 24, minute=bm, second=0, microsecond=0)
     except Exception:
         return None
-    start = dt.replace(hour=ah, minute=am, second=0, microsecond=0)
-    end = dt.replace(hour=bh, minute=bm, second=0, microsecond=0)
     if start <= end:
         inside = start <= dt < end
     else:  # wraps midnight

@@ -94,7 +94,7 @@ def unicodedata_nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
-_TO_DEV = {0x0A70: "\u0902", 0x0A71: "", 0x0A5C: "\u0921\u093c", 0x0A5E: "\u092b\u093c", 0x0A72: "\u0907", 0x0A73: "\u0909"}      # tippi, addak, rra, fa and the two vowel bearers
+_TO_DEV = {0x0A70: "\u0902", 0x0A71: "", 0x0A5C: "\u0921\u093c", 0x0A5E: "\u092b\u093c", 0x0A72: "\u0907", 0x0A73: "\u0909", 0x0A75: "\u094d\u092f"}      # tippi, addak, rra, fa, the two vowel bearers and the small ya
 
 
 _PA = {unicodedata.normalize("NFC", k): v for k, v in (x.split(":") for x in (
@@ -109,7 +109,7 @@ def devanagari(text: str) -> str:
         return text
     s = re.sub("(?<=[\u0a40\u0a42])[\u0a70\u0a02](?![\u0a00-\u0a7f])", "", unicodedata.normalize("NFC", text))         # nobody types the last n
     s = re.sub("\u0a71([\u0a15-\u0a39])", lambda m: m[1] if m[1] in "\u0a16\u0a18\u0a1b\u0a1d\u0a20\u0a22\u0a25\u0a27\u0a2b\u0a2d" else m[1] + "\u0a4d" + m[1], s)        # addak: the next letter is double, but tth is typed as th
-    return "".join(_TO_DEV[ord(c)] if ord(c) in _TO_DEV else chr(ord(c) - 0x100) if "\u0a01" <= c <= "\u0a6f" else c for c in s)
+    return "".join(_TO_DEV[ord(c)] if ord(c) in _TO_DEV else chr(ord(c) - 0x100) if "\u0a01" <= c <= "\u0a6f" else "" if GURMUKHI.match(c) else c for c in s)      # one left over would make romanize() ask for ever
 
 
 def romanize(word: str) -> str:

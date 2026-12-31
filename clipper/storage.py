@@ -68,6 +68,10 @@ _gate = threading.Lock()
 _since = 0.0             # when the read that is running now started, 0 = none
 
 
+class Late(Unavailable):
+    """No answer in time, but the drive has the order and may still carry it out."""
+
+
 def _ask(fn, wait: float | None = None):
     """fn() in a background thread, one at a time in the whole process. A drive that hangs blocks that thread and no other:
     the caller gets Unavailable after WAIT_S, and everybody else at once until the drive answers again."""
@@ -92,7 +96,7 @@ def _ask(fn, wait: float | None = None):
     t.start()
     t.join(wait)
     if not box:
-        raise silent
+        raise Late(*silent.args)
     if box[0][1]:
         raise box[0][1]
     return box[0][0]

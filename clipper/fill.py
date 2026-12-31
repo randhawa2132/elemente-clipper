@@ -132,6 +132,8 @@ def _pick(cfg, store, acct: dict, known: set, now: float, mem: dict):
                 info = vod.parse_vod_url(f"https://www.youtube.com/watch?v={vid}")
                 try:
                     m = vod.resolve_meta(info)
+                    if m.get("closed"):
+                        raise ValueError(m["closed"])
                 except ValueError as err:           # members only, deleted, live again
                     if _bot(err):
                         raise

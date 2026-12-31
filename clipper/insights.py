@@ -89,7 +89,7 @@ def _videos(store, acct: dict, creds, now: float) -> None:
     clip, got = {p["remote_id"]: p["clip_id"] for p in posts}, []
     ids = [*clip]
     for i in range(0, len(ids), 200):
-        got += _query(creds, min(p["posted_wall"] for p in posts), now, METRICS, "video", "video==" + ",".join(ids[i:i + 200]))
+        got += _query(creds, min(p["posted_wall"] for p in posts), now, METRICS, "video", "video==" + ",".join(ids[i:i + 200]), sort="-views", maxResults=200)       # a list of videos needs both
     for r in got:
         if (v := r.pop("video", "")) in clip:
             store._run("INSERT INTO insights(video_id, clip_id, numbers, read_wall) VALUES(?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET numbers=excluded.numbers, read_wall=excluded.read_wall",
@@ -125,7 +125,7 @@ def _where(store, acct: dict, creds, now: float) -> dict | None:
     if not posts or not sum(all_.values()):
         return None
     ids = [p["remote_id"] for p in posts[:1000]]
-    per = {r["video"]: r["views"] for i in range(0, len(ids), 200) for r in _query(creds, start, end, ("views",), "video", "video==" + ",".join(ids[i:i + 200]))}
+    per = {r["video"]: r["views"] for i in range(0, len(ids), 200) for r in _query(creds, start, end, ("views",), "video", "video==" + ",".join(ids[i:i + 200]), sort="-views", maxResults=200)}
     best = max(per, key=per.get, default="")
     one = {r["country"]: r["views"] for r in _query(creds, start, end, ("views",), "country", "video==" + best)} if best else {}
     rest = {c: max(0, n - one.get(c, 0)) for c, n in all_.items()}
@@ -200,7 +200,7 @@ def daily(cfg, store, now: float | None = None) -> None:
     now, st = now or time.time(), _state(cfg)
     for acct in accounts.list(cfg, "youtube"):
         mine = st.get(acct["id"]) or {}
-        if not acct.get("enabled", True) or not allowed(acct) or 0 <= now - float(mine.get("at") or 0) < EVERY_S and mine.get("scopes") == acct.get("scopes"):
+        if not acct.get("enabled", True) or not allowed(acct) or 0 <= now - float(mine.get("at") or 0) < (3600.0 if mine.get("problem") == OFF else EVERY_S) and mine.get("scopes") == acct.get("scopes"):
             continue
         mine = {**mine, "at": now, "scopes": acct.get("scopes"), "problem": ""}
         try:
@@ -208,10 +208,10 @@ def daily(cfg, store, now: float | None = None) -> None:
             _videos(store, acct, creds, now)
             if now - float(mine.get("week") or 0) >= WEEK_S:
                 v = _viewers(creds, now)
-                mine.update(week=now, viewers=v)
+                mine["viewers"] = v
                 if v and _settled(store, acct, now):
                     _profile(cfg, acct, v)
-                mine["where"] = _where(store, acct, creds, now)
+                mine.update(where=_where(store, acct, creds, now), week=now)        # last: when YouTube refuses one of them, all are asked again tomorrow
             try:
                 mine["searched"] = {"at": now, "rows": _searched(creds, now)}
             except Refused:                     # only a hint: the other numbers were read, so nothing is in the way
@@ -260,7 +260,8 @@ def losses(cfg, store, aud: str | None = None) -> dict:
     """Where our clips lose people. {"n": clips with a curve, "clips": {video id: {"kind": start|drop|slow|fine, "text"}}, "text": the findings together
     for the planner}. What is a lot comes from our own clips: more than three of four of them lose there, and 20% over the middle one.
     Under NEED clips there are no findings and "text" is ""."""
-    rows = [dict(r) for r in store._run("SELECT i.video_id, i.curve, c.* FROM insights i JOIN clips c ON c.id=i.clip_id WHERE COALESCE(i.curve,'')!='' ORDER BY i.video_id", (), "all")]
+    from . import growth
+    rows = [dict(r) for r in store._run("SELECT i.video_id, i.curve, c.* FROM insights i JOIN clips c ON c.id=i.clip_id WHERE COALESCE(i.curve,'')!='' AND c.created_wall>=? ORDER BY i.video_id", (growth.FIXED,), "all")]      # before that they began with a frozen picture
     got = {r["video_id"]: (r, p) for r in rows if (aud is None or audience.of(r) == aud) and (p := _parts(json.loads(r["curve"]), float(r["duration"] or 0)))}
     out: dict = {"n": len(got), "clips": {}, "text": ""}
     if len(got) < NEED:

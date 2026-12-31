@@ -67,7 +67,7 @@ def _watch(args):
         log.info("signal %s received, shutting down", signum)
         stop.set()
     from . import crash
-    crash.watch_stop(cfg, stop)
+    noted = crash.watch_stop(cfg, stop)
     install_signal_handlers(on_sig)   # Ctrl+C everywhere; SIGTERM / SIGBREAK where the OS has them (never raises)
 
     recorders: dict = {}
@@ -197,6 +197,8 @@ def _watch(args):
         streamset.join_all(timeout=40)
         cutter.join(timeout=5)
         kill_all_children()
+        if stop.is_set():
+            noted.join(10)
         log.info("stopped cleanly")
     return 0
 
@@ -289,10 +291,14 @@ def cmd_test_cut(args):
     ctx["lang"] = args.lang
     ctx["timeline"] = [{"t": float(t), "count": 0, "users": 0, "top": [], "samples": [], "audio_z": None}
                        for t in range(0, int(b - a), 5)]
+    if args.chat:
+        from . import message, vodchat
+        ctx["chat"] = message.replay(vodchat.load(Path(args.chat).expanduser()), a, b)
     store = Store(cfg.db_path)
+    if not args.queue:          # never "pending", not even for a moment: a running clipper could post it
+        add = store.add_clip
+        store.add_clip = lambda *a, **k: add(*a, **{**k, "status": "rejected", "error": k.get("error") or "test clip (not queued; use --queue)"})
     dec = analyse_and_render(cfg, store, cid, ctx, src, a, b - a, no_ai=args.no_ai)
-    if not args.queue and dec.get("status") in ("pending", "skipped"):
-        store.set_status(cid, "rejected", "test clip (not queued; use --queue)")
     out = cfg.clips_dir / cid / "clip.mp4"
     print(json.dumps({k: v for k, v in dec.items() if k != "description"}, indent=1, ensure_ascii=False))
     print("description:\n" + dec["description"])
@@ -362,6 +368,7 @@ def cmd_post(args):
     if not plan:
         print("nothing to post")
         return 0
+    failed = 0
     for a, c in plan:
         if args.dry_run:
             youtube.upload_to(cfg, a, c, dry_run=True)
@@ -375,7 +382,8 @@ def cmd_post(args):
         except Exception as e:  # noqa: BLE001
             from . import secrets
             print(f"failed {c['id']}: {secrets.scrub(e)}")
-    return 0
+            failed = 1
+    return failed
 
 
 # ---------------------------------------------------------------- Instagram
@@ -577,7 +585,7 @@ def cmd_status(args):
             tag = "next " if not reason else "hold "
             print(f"  {tag}{c.get('score') or 0:4.1f}  {(c.get('display_name') or c['channel'])[:16]:16s} "
                   f"{(c['title'] or '')[:46]:46s}" + (f"  [{reason[:50]}]" if reason else ""))
-    ups = [r for r in rows if r["status"] == "uploaded"][-5:]
+    ups = sorted((r for r in rows if r["status"] == "uploaded"), key=lambda r: r.get("uploaded_wall") or 0)[-5:]
     if ups:
         print("\nRECENTLY POSTED:")
         for r in reversed(ups):
@@ -762,7 +770,7 @@ def cmd_start(args):
             return 1
         _sh.copyfile(example, cfg_path)
         print(f"first run: created {cfg_path} from config.example.toml (add streams in the review page, Settings > Streams)")
-    from .review import ui_url
+    from .review import shown, ui_url
     cfg = C.load(str(cfg_path))
     url = ui_url(cfg, args.port)          # creates data/ui_key before the review child reads it
     base = [sys.executable, "-m", "clipper", "--config", str(cfg_path)]
@@ -778,7 +786,7 @@ def cmd_start(args):
         try:
             procs["watch"] = subprocess.Popen(watch_cmd, **kw)
             procs["review"] = subprocess.Popen(base + ["review", "--port", str(args.port), "--no-open"], **kw)
-            print(f"Elemente Clipper started: watcher + review page. Ctrl+C stops both.\nReview page: {url}")
+            print(f"Elemente Clipper started: watcher + review page. Ctrl+C stops both.\nReview page: {shown(url)}")
             opened = False
             while not stop.is_set():
                 dead = {k: p.returncode for k, p in procs.items() if p.poll() is not None}

@@ -28,7 +28,7 @@ from PIL import Image
 from . import ai as aimod
 from . import audience, captions as caps, check as finished, crash, cutter, hinglish, languages, names, niches, posting, senses, series, trends
 from . import platform_utils as pu
-from .clean import strip_profanity
+from .clean import near, strip_profanity
 from .store import may_be_there
 
 log = logging.getLogger("clipper.story")
@@ -74,6 +74,7 @@ _END = re.compile(r"(?:(?<!\.)\.|[?!।])[\"'”’)]*$")          # not "...": 
 _LATER = {"hindi": "{} मिनट बाद", "hinglish": "{} min baad", "english": "{} min later"}
 _LATER.update({v.forms[0]: v.say[2] for k, v in languages.READY.items() if k not in ("en", "hi")})
 _making: dict[str, dict] = {}       # stories being rendered now
+_stop = threading.Event()           # the one of the watcher (start)
 
 
 # ---------------------------------------------------------------- the material
@@ -470,8 +471,8 @@ def join(cfg, parts: list[dict], out: Path, labels=(), again: bool = False) -> N
         cmd = [cutter.FFMPEG(), "-hide_banner", "-loglevel", "error", "-y"]
         for p in parts:
             pre = min(p["ss"], cutter.PRE_ROLL * (3 if again else 1))
-            # a recording can change its size in the middle: see cutter.render
-            cmd += ["-reinit_filter:v", "0", "-ss", f"{p['ss'] - pre:.3f}", "-t", f"{p['dur'] + pre + 1:.3f}", "-i", str(p["file"])]
+            # a recording can change its size in the middle or miss a part: see cutter.render
+            cmd += ["-dts_delta_threshold", "1000000", "-reinit_filter:v", "0", "-ss", f"{p['ss'] - pre:.3f}", "-t", f"{p['dur'] + pre + 1:.3f}", "-i", str(p["file"])]
         for png, *_ in labels:
             cmd += ["-i", str(png)]
         # encoded once more by the render, so nearly without loss
@@ -618,7 +619,7 @@ def _question_ok(cfg, st: dict) -> bool:
     q, ctx = st["series"]["question"], st["parts"][0]["w"]["ctx"]
     ctx = {**ctx, "words": [w for p in st["parts"] for w in p["words"]], "subjects": []}
     seen = " ".join([str(ctx.get("stream_title") or ""), *(w[0] for w in ctx["words"])])
-    return (audience.text_ok(q, audience.current(cfg)["titles"]) and strip_profanity(q) == q and not re.search(r"[<>#@]|https?:", q)
+    return (audience.text_ok(q, audience.current(cfg)["titles"]) and strip_profanity(q, near(*audience.current(cfg)["hears"])) == q and not re.search(r"[<>#@]|https?:", q)
             and not names.unproven(q, ctx, names.load(cfg, niches.get(cfg, ctx.get("niche"))))
             and all(re.search(rf"(?<!\d){n}(?!\d)", seen) for n in re.findall(r"\d+", q)))
 
@@ -626,14 +627,14 @@ def _question_ok(cfg, st: dict) -> bool:
 def make_parts(cfg, store, st: dict, extra_cols: dict | None = None) -> list[dict] | None:
     """Make every part of a story in parts. [] when one of them is not good: then none stays. None when they are there already."""
     ids, key = _part_ids(st), st["parts"][0]["w"]["ctx"]["key"]
-    if any(store.get(i) for i in ids):
+    if any((r := store.get(i)) and r["status"] != "failed" for i in ids):
         return None
     if not _question_ok(cfg, st):
         log.info("no story in parts: the question %r cannot be shown", st["series"]["question"])
         return []
     for i, p in zip(ids, st["parts"]):       # all moments are taken until the last part is stored
         _making[i] = {"id": i, "key": posting.streamer_key({"stream_key": key}), "spans": [(p["a"], p["b"])], "out": True}
-    made, why = [], "it did not pass"
+    made, why, stopped = [], "it did not pass", False
     try:
         for k, i in enumerate(ids, 1):
             d = make(cfg, store, st, extra_cols, part=k, way=_same_look(store, made[0]) if made else {})
@@ -642,10 +643,13 @@ def make_parts(cfg, store, st: dict, extra_cols: dict | None = None) -> list[dic
                 break
             made.append(d)
     except Exception as e:  # noqa: BLE001
-        why = str(e)[:200]
+        why, stopped = str(e)[:200], isinstance(e, cutter.ShutdownInterrupt)
     finally:
         for i in ids:
             _making.pop(i, None)
+        if len(made) < len(ids) and (stopped or _stop.is_set()):       # not the fault of the story: all parts are made again after the restart
+            store._run(f"UPDATE clips SET status='failed', error=? WHERE id IN ({','.join('?' * len(ids))}) AND status='pending'", (LOST + "Clipper was stopped while it made the parts.", *ids))
+            raise cutter.ShutdownInterrupt(why)
         if len(made) < len(ids):
             store._run(f"UPDATE clips SET status='rejected', error=? WHERE id IN ({','.join('?' * len(ids))}) AND status='pending'", (f"{LOST}Part {len(made) + 1}: {why}"[:400], *ids))
             store._run("UPDATE clips SET error=? WHERE id=? AND status='rejected'", (f"This part was not good: {why}"[:400], ids[len(made)]))      # a real no: settle never brings it back
@@ -786,29 +790,40 @@ def look(cfg, store, windows: list[dict], extra_cols: dict | None = None) -> lis
     good, bad = check(parse(reply), rows, ctx["display_name"])
     log.info("%s: %d windows read, %d stories%s", key, len(windows), len(good), f" (not used: {'; '.join(bad)})" if bad else "")
     made = []
-    for st in good[:room]:
+    for st in good:
+        if len(made) >= room:
+            break
+        some = []
         try:
-            some = []
             if st["series"] and room - len(made) >= len(st["parts"]):
                 some = make_parts(cfg, store, st, extra_cols)
             elif st["no_series"] not in ("", "not asked for"):
                 log.info("%s: one video and not parts: %s", key, st["no_series"])
             if some == [] and st["single"]:
                 some = [make(cfg, store, st, extra_cols)]
-            made += some or []
+        except cutter.ShutdownInterrupt:
+            raise
         except Exception as e:  # noqa: BLE001     the single clips are still there
             log.warning("%s: no story, the single clips stay: %s", key, str(e)[:300])
-    return [d for d in made if d]
+        some = [d for d in some or [] if d]
+        if not some and _stop.is_set():         # the stop ends ffmpeg too: nothing is wrong with the story
+            raise cutter.ShutdownInterrupt("Clipper stops")
+        made += some
+    return made
 
 
 def from_vod(cfg, store, job_id: str, video: Path, base: float) -> int:
-    """At the end of a past-stream job, while its video is still there. base = wall time of the first second of the file. Never raises."""
+    """At the end of a past-stream job, while its video is still there. base = wall time of the first second of the file. Raises only
+    vod.Stopped, when Clipper stops: then the job goes back in the queue and makes the story next time."""
     try:
         if per_day(cfg) < 1:
             return 0
         windows = [load_window(cfg, c["id"], video, base=base) for c in store.list_vod(job_id) if not _is_story(c["id"])]
         return len(look(cfg, store, windows, {"origin": "vod", "vod_job": job_id}))
     except Exception as e:  # noqa: BLE001
+        if isinstance(e, cutter.ShutdownInterrupt) or cutter._stopping(e) or _stop.is_set():
+            from . import vod           # it imports this module
+            raise vod.Stopped(str(e)) from e
         log.warning("%s: no story from this past stream: %s", job_id, str(e)[:300])
         return 0
 
@@ -897,6 +912,9 @@ def tick(cfg, store, now: float | None = None) -> None:
 
 
 def start(cfg, store, stop: threading.Event) -> None:
+    global _stop
+    _stop = stop
+
     def loop():
         try:
             clean(cfg, store)

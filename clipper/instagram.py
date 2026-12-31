@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
 
 from . import accounts, export, secrets, youtube
@@ -44,6 +45,10 @@ _token_lock = threading.RLock()
 
 class IGError(Exception):
     pass
+
+
+class NoAnswer(IGError):
+    """Meta did not answer, or had a problem on its side: nobody knows whether the call did its work."""
 
 
 class IGRateLimit(IGError):
@@ -76,9 +81,9 @@ def _open(req: urllib.request.Request, timeout: float):
     except urllib.error.HTTPError as e:
         return e.code, e.read()
     except urllib.error.URLError as e:
-        raise IGError(f"network error: {e.reason}") from None
-    except (TimeoutError, OSError) as e:
-        raise IGError(f"network error: {e.__class__.__name__}") from None
+        raise NoAnswer(f"network error: {e.reason}") from None
+    except (OSError, HTTPException) as e:
+        raise NoAnswer(f"network error: {e.__class__.__name__}") from None
 
 
 def _sleep(s: float):
@@ -91,8 +96,9 @@ AUTH_CODES = {190, 102}
 
 def _raise_graph(status: int, data, token: str):
     err = data.get("error") if isinstance(data, dict) else None
+    lost = NoAnswer if status >= 500 else IGError
     if not isinstance(err, dict):
-        raise IGError(f"HTTP {status}")
+        raise lost(f"HTTP {status}")
     code = err.get("code")
     msg = mask(err.get("error_user_msg") or err.get("message") or "error", token)[:300]
     full = f"Instagram error {code}: {msg}" if code is not None else f"Instagram error: {msg}"
@@ -103,7 +109,7 @@ def _raise_graph(status: int, data, token: str):
         raise IGAuthError(full + f" (missing permission? the token needs: {PERMISSIONS})")
     if code in AUTH_CODES:
         raise IGAuthError(full + " (token invalid or expired). " + RENEW_STEPS)
-    raise IGError(full)
+    raise lost(full)
 
 
 def _call(method: str, url: str, token: str, form: dict | None = None, body: bytes | None = None,
@@ -420,6 +426,7 @@ def publish_to(cfg, acct: dict, clip: dict, dry_run: bool = False, progress=None
     _a, conn = _need(cfg, acct)
     conn = ensure_fresh_connection(cfg, conn, _notify_fn(cfg))
     tok, uid, ver = connection_token(cfg, conn), str(acct["remote_id"]), ig.api_version
+    publishing = False
     try:
         _progress(cid, "checking quota", cb)
         used, total = quota_for(cfg, acct)
@@ -451,7 +458,7 @@ def publish_to(cfg, acct: dict, clip: dict, dry_run: bool = False, progress=None
                 raise IGError(f"Instagram still processing after {POLL_TIMEOUT_S / 60:.0f} min (status {code})")
             _sleep(POLL_EVERY_S)
         _progress(cid, "publishing", cb)
-        media_id = None
+        media_id, publishing = None, True
         for attempt in range(3):
             try:
                 media_id = _call("POST", f"{GRAPH}/{ver}/{uid}/media_publish", tok, form={"creation_id": container}).get("id")
@@ -463,7 +470,7 @@ def publish_to(cfg, acct: dict, clip: dict, dry_run: bool = False, progress=None
                     raise
                 _sleep(10)
         if not media_id:
-            raise IGError("Instagram did not return a media id")
+            raise NoAnswer("Instagram did not return a media id")
         try:
             link = _call("GET", f"{GRAPH}/{ver}/{media_id}?fields=permalink", tok).get("permalink")
         except IGError:
@@ -471,6 +478,9 @@ def publish_to(cfg, acct: dict, clip: dict, dry_run: bool = False, progress=None
         link = link or f"https://www.instagram.com/{str(acct.get('handle') or '').lstrip('@')}/"
         _progress(cid, "posted", cb)
         return str(media_id), link
+    except NoAnswer as e:
+        log.warning("Instagram gave no answer for %s: %s", cid, mask(e, tok))
+        raise (youtube.Unclear() if publishing else youtube.NotReached("Instagram could not be reached.")) from None      # before "publish" nothing is visible, so the clip can simply go later
     except IGError as e:
         raise type(e)(mask(e, tok)) from None
 

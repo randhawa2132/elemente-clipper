@@ -274,8 +274,8 @@ def font_for(text: str) -> Path | None:
 
 
 def letters(text: str) -> set[str]:
-    """The words of a text, small, without hashtags, links and apostrophes."""
-    return set(re.findall(r"[^\W\d_]+", re.sub(r"[#@]\S+|https?://\S+", " ", str(text or "").lower())))
+    """The words of a text, small, without hashtags, links and apostrophes. The vowel signs of Indian letters belong to the word."""
+    return set(re.findall(r"[^\W\d_](?:[^\W\d_]|[\u0900-\u0963\u0971-\u0dff])*", re.sub(r"[#@]\S+|https?://\S+", " ", str(text or "").lower())))
 
 
 def hits(text: str) -> dict[str, int]:
@@ -292,7 +292,7 @@ def elsewhere(text: str) -> bool:
     """Is a text that looks English really in another language? In a short one a single word tells it, when nothing in it is English or Hindi."""
     from .hinglish import _HINDI, _MAYBE
     ws = {w for w in letters(text) if len(w) > 1}
-    most = max(len(ws & f) if ws & f - _EITHER else 0 for f in (*(v.words for k, v in LANGS.items() if v.words and k != "en"), *_OTHER))
+    most = max(len(ws & f - _EITHER) for f in (*(v.words for k, v in LANGS.items() if v.words and k != "en"), *_OTHER))
     if len(ws) <= 5 and not ws & (LANGS["en"].words | _HINDI | _MAYBE) and any(
             len(w) > 3 and w not in _EITHER and any(w in f for f in (*(v.words for k, v in LANGS.items() if k != "pa"), *_OTHER)) for w in ws):
         return True
@@ -300,9 +300,10 @@ def elsewhere(text: str) -> bool:
 
 
 # How chat reacts, beyond the words of Twitch in spikes.HOOK_TABLE: whole words, stretched ones too. Every language counts in every chat,
+# (no group with + inside a group with +: "ahahhhhhhh😭" then takes hours and stops the whole program)
 # so a word that means something else in another one is not here (kk = okay in Hindi, but kkk is a laugh in Brazil).
 _REACT = {
-    "laugh": {"all": "(?:h+a+){2,}h*|a+h+a+(?:h+a*)+|(?:h+e+){2,}h*|(?:h+i+){2,}h*|x+d+|l+o+l+|lo+l(?:ol)+|lma+o+|lmfa+o+|rofl", "hi": "(?:ह+ा+)+ह*|hasi+|hansi+|hassi", "es": "(?:j+a+){2,}j*|(?:j+e+){2,}j*|(?:j+i+){2,}j*|a+j+a+(?:j+a*)+",
+    "laugh": {"all": "(?:h+a+){2,}h*|a+h+a+h[ah]*|(?:h+e+){2,}h*|(?:h+i+){2,}h*|x+d+|l+o+l+|lo+l(?:ol)+|lma+o+|lmfa+o+|rofl", "hi": "(?:ह+ा+)+ह*|hasi+|hansi+|hassi", "es": "(?:j+a+){2,}j*|(?:j+e+){2,}j*|(?:j+i+){2,}j*|a+j+a+j[aj]*",
               "pt": "k{3,}|(?:rs){2,}s?|(?:hua){2,}h?", "fr": "mdr+|ptdr+|xptdr+", "id": "(?:w+k+){2,}w*|awo?k(?:w?o?k)+", "it": "(?:a+h){2,}", "pa": "hassa+|(?:ਹ+ਾ+)+"},
     "shock": {"all": "wha+t+|omg+|omfg|n+o{3,}|bro{3,}", "hi": "ky+a{2,}|arr+e+|ab+e+y*|na+h+i{2,}|क्याा+|अरेे+", "es": "joder|ostia|hostia|qu[eé]{2,}", "pt": "caraca|caralho|mds|eita+|nossa", "fr": "putain|oh?lala+|quoi+", "de": "krass|junge|alter",
               "it": "madonna|oddio", "id": "anjir+|anjay|buset|waduh", "pa": "oye+|hayo+"},

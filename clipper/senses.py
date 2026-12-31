@@ -260,6 +260,9 @@ def _probe(src) -> tuple[int, int, float]:
     return int(d.get("width", 0) or 0), int(d.get("height", 0) or 0), dur
 
 
+PRE_ROLL = 10.0         # as cutter.PRE_ROLL: a .ts shows no picture until its next keyframe after a seek
+
+
 def _seek_args(start, dur) -> list[str]:
     a = []
     if start and start > 0:
@@ -272,12 +275,17 @@ def _dur_args(dur) -> list[str]:
 
 
 def _frame_stream(src, start, dur, vf: str, w: int, h: int, pix: str, hwaccel: bool):
-    """Yield raw frames (bytes) from one ffmpeg decode, never holding more than one frame."""
+    """Yield raw frames (bytes) from one ffmpeg decode, never holding more than one frame. The first one shows `start` itself."""
+    start = start or 0.0
+    pre = min(start, PRE_ROLL)
+    vf = f"trim=start={pre:.3f},setpts=PTS-{pre:.3f}/TB,scale=iw:ih,{vf}"
+
     def run(hw):
         cmd = [_bin("ffmpeg"), "-v", "error", "-nostdin"]
         if hw:
             cmd += ["-hwaccel", "videotoolbox"]
-        cmd += _seek_args(start, dur) + ["-i", str(src)] + _dur_args(dur) + \
+        # with start_time=0 a second graph would count from 0 again: see cutter.render
+        cmd += ["-dts_delta_threshold", "1000000", "-reinit_filter:v", "0"] + _seek_args(start - pre, dur) + ["-i", str(src)] + _dur_args(dur) + \
                ["-an", "-sn", "-vf", vf, "-f", "rawvideo", "-pix_fmt", pix, "-"]
         return subprocess.Popen(_ffcmd(cmd), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_pk())
 
@@ -444,7 +452,7 @@ def faces(src, start: float = 0.0, dur: float | None = None, fps: float = 2.0, c
     cw, ch = max(2, min(cw, W - cx)), max(2, min(ch, H - cy))
     ow = int(width) // 2 * 2
     oh = max(2, int(round(ch * ow / cw / 2)) * 2)
-    vf = (f"crop={cw}:{ch}:{cx}:{cy}," if crop else "") + f"fps={fps},scale={ow}:{oh}:flags=bilinear"
+    vf = (f"crop={cw}:{ch}:{cx}:{cy}," if crop else "") + f"fps={fps}:start_time=0:round=up,scale={ow}:{oh}:flags=bilinear"
     tracks: list[dict] = []   # {"id","box","hist":[expr],"mouth":[..],"last":i}
     nid = 0
     out = []
@@ -516,7 +524,7 @@ def motion(src, start: float = 0.0, dur: float | None = None, fps: float = 4.0,
     if not W:
         return []
     ow, oh = 160, max(2, int(round(H * 160 / W / 2)) * 2)
-    vf = f"fps={fps},scale={ow}:{oh}:flags=area"
+    vf = f"fps={fps}:start_time=0:round=up,scale={ow}:{oh}:flags=area"
     prev = None
     diffs: list[float] = []
     out = []

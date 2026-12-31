@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 import webbrowser
@@ -47,7 +48,8 @@ CLIENT_SECRET_MAX_BODY = 24 * 1024
 DISK = "Clipper could not write to its data folder. The disk may be full."
 COOKIE = "clipper_ui"
 UI_KEY_FILE = "ui_key"
-SEC_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"}
+SEC_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+               "Content-Security-Policy": "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}
 UNAUTH_MSG = "Open your personal Clipper link. It ends with ?key= and a long code."
 
 
@@ -1337,11 +1339,16 @@ def make_server(cfg, port: int = 8765, rotate_key: bool = False) -> ReviewServer
     return ReviewServer(("127.0.0.1", port), cfg, store, load_ui_key(cfg, rotate=rotate_key))
 
 
+def shown(url: str) -> str:
+    """The link for the terminal. In a log file or the system log the key is left out: it opens the whole page."""
+    return url if sys.stdout.isatty() else url.split("?key=")[0] + "?key=(see data/ui_key)"
+
+
 def serve(cfg, port: int = 8765, open_browser: bool = True, rotate_key: bool = False) -> int:
     srv = make_server(cfg, port, rotate_key=rotate_key)
     threading.Thread(target=notify.watch_the_watcher, args=(cfg, threading.Event()), daemon=True, name="watch-the-watcher").start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/?key={srv.ui_key}"
-    print(f"Elemente Clipper review page: {url}  (Ctrl+C to stop)")
+    print(f"Elemente Clipper review page: {shown(url)}  (Ctrl+C to stop)")
     print("Open exactly this link (it holds your access key). The key is stored in data/ui_key.")
     if open_browser:
         try:
@@ -1674,7 +1681,8 @@ function needs(d){const N=[],T=a=>a.platform==="instagram"?"Instagram":"YouTube"
  if(hmLost)return [["This page cannot reach Clipper, so check your internet connection.","Try again",()=>location.reload()]];
  if(!d.running&&!hmSetup)N.push(["Clipper has stopped, so nothing is recorded or posted. Restart the computer it runs on: Clipper starts with it.","Check again",()=>load(true)]);
  for(const a of accts){const p=a.pace;if(!p)continue;
-  if(a.state!=="connected")N.push([`${a.name} must sign in to ${T(a)} again before clips can go out there.`,"Sign in again",a.platform==="youtube"?"/oauth/google/start?account="+encodeURIComponent(a.id):"#settings/accounts"]);
+  if(a.refused)N.push([a.error,"Open YouTube Studio","https://studio.youtube.com"]);
+  else if(a.state!=="connected")N.push([`${a.name} must sign in to ${T(a)} again before clips can go out there.`,"Sign in again",a.platform==="youtube"?"/oauth/google/start?account="+encodeURIComponent(a.id):"#settings/accounts"]);
   else if(p.silent&&d.running)N.push([`No clip has gone out on ${a.name} since ${fmtNext(p.silent)}. ${paceWhy(p)}`,p.waiting?"See the posting rules":"Check your streamers",p.waiting?"#accounts?rules="+encodeURIComponent(a.id):"#settings/streams"]);
   else if(p.user&&a.mode!=="auto")N.push([`${a.name} is on Manual, so only clips you post yourself go out.`,"Turn on automatic posting",async()=>{
    if(!confirm(`Let Clipper post up to ${a.cap} clips a day to ${a.name}? It starts right away. You can switch back to Manual in Settings.`))return;
@@ -1739,8 +1747,13 @@ function head(d){counts=d.counts||{};wmInfo=d.watermark||{};
 const dropR=()=>{onlyR=onlyL=false;$("#fr").classList.remove("on");$("#fr").setAttribute("aria-pressed","false")};   // "Show it" on the overview is for that list only
 $("#tabs").onclick=e=>{const b=e.target.closest(".tab");if(!b)return;dropR();if(!leaveCards())return;cur=b.dataset.k;location.hash=cur;lastSig="";showN=PAGE_N;load(true)};
 // a changed title or description that was not saved is never dropped without asking
-const leaveCards=()=>!document.querySelector("#list .card.dirty")||confirm("You changed a title or description but did not save it. Leave without saving?");
-addEventListener("beforeunload",e=>{if(document.querySelector("#list .card.dirty"))e.preventDefault()});
+const drafts=new Map();      // clip id: {tab, t, d}, put back whenever the list is drawn again
+const keepDraft=k=>drafts.set(k.dataset.id,{tab:cur,t:k.querySelector("textarea.t").value,d:k.querySelector("textarea.d").value});
+function putDrafts(){for(const [id,x] of drafts){if(x.tab!==cur)continue;const k=document.querySelector(`#list .card[data-id="${CSS.escape(id)}"]`);
+ if(k&&k.querySelector("textarea.t")){k.querySelector("textarea.t").value=x.t;k.querySelector("textarea.d").value=x.d;k.classList.add("dirty")}
+ else if(!clips.some(c=>c.id===id&&["pending","rejected","failed"].includes(c.status)))drafts.delete(id)}}      // it left this list
+const leaveCards=()=>!drafts.size||confirm("You changed a title or description but did not save it. Leave without saving?")&&(drafts.clear(),true);
+addEventListener("beforeunload",e=>{if(drafts.size)e.preventDefault()});
 function cnt(el){el.style.height="auto";if(el.scrollHeight)el.style.height=el.scrollHeight+2+"px";   // the whole title is seen, also where field-sizing is unknown
  const n=el.value.length,c=el.parentElement.querySelector(".cnt");c.textContent=n+" / 100";c.className="cnt"+(n>100?" over":n>70?" warn":"")}
 const BRAIN=[["scroll_stop","Opening","Does the first second or two make a stranger stop scrolling?"],["emotion","Emotion","How big is the feeling at the peak: laughter, shock, rage, awe?"],
@@ -1942,7 +1955,7 @@ function render(){
  fillList(page.length?sets.map(partSet).join("")+(shown.length>showN?`<button class="more" id="more">Show more (${shown.length-showN} left)</button>`:"")
   :`<div class="empty">${filtered||(cur==="saved"&&svShow&&clips.length)?"No clips match these filters.":cur==="saved"?"No saved videos yet. Posted and rejected videos appear here.":cur==="pending"?"No clips are waiting. New ones appear here after your streamers go live.":cur==="uploaded"?"Nothing posted yet.":cur==="failed"?"Nothing failed.":"Nothing here."}</div>`,
   new Set([...document.querySelectorAll("#list .card.sv.open")].filter(k=>ids.has(k.dataset.id))));
- document.querySelectorAll(".card textarea.t").forEach(cnt);
+ putDrafts();document.querySelectorAll(".card textarea.t").forEach(cnt);
  if(popId&&!document.querySelector(`.card[data-id="${CSS.escape(popId)}"]`))closePicker()}
 $("#saved").addEventListener("click",e=>{const f=e.target.closest("[data-sv]");
  if(f){svShow=f.dataset.sv;showN=PAGE_N;render()}else if(e.target.closest("#sv-del"))savedDelete()});
@@ -1980,14 +1993,14 @@ document.addEventListener("click",e=>{if(e.target.closest('a.lnk[href$="/downloa
 document.addEventListener("click",async e=>{const b=e.target.closest("button.cpy");if(!b)return;
  if(await copyText(b.dataset.copy,b.classList.contains("all")?"links":"link")){const t=b.textContent;b.textContent="Copied";b.classList.add("done");setTimeout(()=>{b.textContent=t;b.classList.remove("done")},1600)}});
 $("#list").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("textarea.t"))e.preventDefault()});
-$("#list").addEventListener("input",e=>{if(e.target.matches("textarea.t"))cnt(e.target);const cd=e.target.closest(".card");if(cd&&e.target.matches("textarea.t,textarea.d"))cd.classList.add("dirty")});
+$("#list").addEventListener("input",e=>{if(e.target.matches("textarea.t"))cnt(e.target);const cd=e.target.closest(".card");if(cd&&e.target.matches("textarea.t,textarea.d")){cd.classList.add("dirty");keepDraft(cd)}});
 $("#list").addEventListener("click",e=>{const b=e.target.closest("button.sn");if(!b)return;const v=b.closest(".card").querySelector("video");if(!v)return;
  const t=Math.max(0,Number(b.dataset.t)||0);if(!v.getAttribute("src")&&v.dataset.src)v.src=v.dataset.src;
  const go=()=>{try{v.currentTime=t}catch(e){}v.play().catch(()=>{})};
  if(v.readyState>0)go();else{v.addEventListener("loadedmetadata",go,{once:true});v.load()}});
 $("#list").addEventListener("click",async e=>{
  if(e.target.id==="more"){showN+=PAGE_N;render();return}
- const b=e.target.closest("button.b");if(!b)return;const card=b.closest(".card"),id=card.dataset.id,a=b.dataset.a;
+ const b=e.target.closest("button.b[data-a]");if(!b)return;const card=b.closest(".card"),id=card.dataset.id,a=b.dataset.a;
  const t=card.querySelector("textarea.t"),d=card.querySelector("textarea.d");
  if(a==="copycap"){try{await copyCap(id)}catch(err){toast(err.message||"Copy failed",true)}return}
  if(a==="postto"){openPicker(b,card);return}
@@ -1996,7 +2009,7 @@ $("#list").addEventListener("click",async e=>{
  const body=t?{title:t.value,description:d.value}:{};
  const label=b.textContent,all=card.querySelectorAll("button.b");
  busy=true;all.forEach(x=>x.disabled=true);
- try{await api(`/api/clips/${encodeURIComponent(id)}/${a}`,body);
+ try{await api(`/api/clips/${encodeURIComponent(id)}/${a}`,body);drafts.delete(id);
   toast(a==="save"?"Saved":a==="reject"?"Rejected. You find it under Rejected.":a==="language"?"Thanks. It can be posted now.":"Moved to Up next")}
  catch(err){toast(err.message,true)}
  finally{busy=false;b.textContent=label;all.forEach(x=>x.disabled=false);lastSig="";load(true)}});
@@ -2036,7 +2049,7 @@ function openPicker(btn,card){
   if(t&&t.value.length>100){toast("Title is over 100 characters",true);return}
   go.disabled=true;out.replaceChildren();
   const body={accounts:sel};if(t){body.title=t.value;body.description=d?d.value:""}
-  try{const j=await api(`/api/clips/${encodeURIComponent(id)}/post-to`,body);
+  try{const j=await api(`/api/clips/${encodeURIComponent(id)}/post-to`,body);drafts.delete(id);
    const nm=x=>(accts.find(a=>a.id===x)||{}).name||x;
    for(const x of j.accepted||[])out.append(mk("div","ph","Started: "+nm(x)));
    for(const r of j.rejected||[])out.append(mk("div","pe",nm(r.account_id)+": "+r.reason));

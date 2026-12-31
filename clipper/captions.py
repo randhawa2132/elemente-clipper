@@ -368,7 +368,7 @@ def render_png(text: str, font, color, out: Path, width: int = MAX_W) -> Path:
     return out
 
 
-def captions_from_words(words, work: Path, cfg, width: int = MAX_W) -> list[tuple[Path, float, float]]:
+def captions_from_words(words, work: Path, cfg, width: int = MAX_W, langs: tuple | None = None) -> list[tuple[Path, float, float]]:
     """Words [(text, start, end)] (already shifted to clip time) -> [(png, start, end)]. Never raises. In a narrow place (width) two words at a time."""
     try:
         if not words:
@@ -376,7 +376,7 @@ def captions_from_words(words, work: Path, cfg, width: int = MAX_W) -> list[tupl
         font = load_font(cfg.font, cfg.font_size)
         res = []
         for i, (text, s, e) in enumerate(chunk_words(words, cfg.words_per_chunk if width == MAX_W else min(2, cfg.words_per_chunk))):
-            png = render_png(mask(text), font, YELLOW if i % 2 else WHITE, work / f"cap_{i:03d}.png", width)
+            png = render_png(mask(text, langs), font, YELLOW if i % 2 else WHITE, work / f"cap_{i:03d}.png", width)
             res.append((png, s, e))
         log.info("captions: %d words, %d chunks", len(words), len(res))
         return res

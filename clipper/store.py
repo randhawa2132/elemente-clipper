@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS insights(            -- YouTube's own numbers (insigh
   video_id TEXT PRIMARY KEY, clip_id TEXT, numbers TEXT, curve TEXT, read_wall REAL);
 CREATE TABLE IF NOT EXISTS layout_turns(        -- full screen against 40/60 (growth.turn)
   clip_id TEXT PRIMARY KEY, grp TEXT, layout TEXT, state TEXT NOT NULL DEFAULT 'open', created_wall REAL);    -- open | done | void (did not get its layout)
+CREATE TABLE IF NOT EXISTS test_winners(name TEXT PRIMARY KEY, winner TEXT);      -- of a comparison (growth.settled)
 CREATE TABLE IF NOT EXISTS score_exams(audience TEXT, n INTEGER, at REAL, result TEXT, PRIMARY KEY(audience, n));      -- tests of the new score (growth.examine), n = clips
 CREATE TABLE IF NOT EXISTS changes(             -- what Clipper tried when the goal was missed (levels.py)
   id INTEGER PRIMARY KEY AUTOINCREMENT, level INTEGER, kind TEXT, detail TEXT, text TEXT, started REAL, ended REAL,
@@ -395,8 +396,8 @@ class Store:
         return now if self._claim(
             "INSERT INTO posts(clip_id, account_id, platform, status, manual, created_wall, attempts) "
             "SELECT ?,?,?, 'posting', 0, ?, 1 WHERE EXISTS (SELECT 1 FROM clips WHERE id=? AND status='pending') "
-            "AND NOT (? AND EXISTS (SELECT 1 FROM posts WHERE clip_id=? AND platform=? AND status IN ('posted','posting'))) "
-            f"AND (SELECT COUNT(*) FROM posts WHERE account_id=? AND manual=0 AND {COUNTED} AND {POST_WALL}>?) < ? "
+            "AND NOT (? AND EXISTS (SELECT 1 FROM posts WHERE clip_id=? AND platform=? AND "
+            f"{COUNTED})) AND (SELECT COUNT(*) FROM posts WHERE account_id=? AND manual=0 AND {COUNTED} AND {POST_WALL}>?) < ? "
             f"AND NOT EXISTS (SELECT 1 FROM posts WHERE account_id=? AND {COUNTED} AND {POST_WALL}>?) "
             f"AND NOT {SAME_MOMENT} ON CONFLICT(clip_id, account_id) DO NOTHING",
             (clip_id, account_id, platform, now, clip_id, once, clip_id, platform, account_id, now - 86400, cap, account_id, now - gap_s, clip_id),
@@ -418,39 +419,43 @@ class Store:
             (clip_id, account_id, platform, 1 if manual else 0, now, clip_id), clip_id, account_id, now, manual)
 
     def release_post(self, clip_id, account_id, requeue: bool = False, note: str | None = None):
-        """Undo a claim without counting it as a failure (rate limit / quota): back to 'queued' for a manual post,
-        else the row is removed so auto posting can pick the clip again later."""
+        """Undo a claim without counting it as a failure (rate limit / quota): back to 'queued' for a manual post (not when
+        take_back wrote its error on it meanwhile), else the row is removed so auto posting can pick the clip again later."""
         if requeue:
-            self._run("UPDATE posts SET status='queued', error=? WHERE clip_id=? AND account_id=? AND status='posting'",
+            self._run("UPDATE posts SET status=CASE WHEN error IS NULL THEN 'queued' ELSE 'failed' END, error=COALESCE(error,?) WHERE clip_id=? AND account_id=? AND status='posting'",
                       (note, clip_id, account_id))
         else:
             self._run("DELETE FROM posts WHERE clip_id=? AND account_id=? AND status='posting'", (clip_id, account_id))
 
     def mark_post_done(self, clip_id, account_id, remote_id, url, legacy_channel: str | None = None):
         """Record a successful post and keep the old clip columns (status, video_id/url, ig_*) in step."""
-        now = time.time()
         with self.lock:
             c = self._conn()
             try:
-                c.execute("UPDATE posts SET status='posted', remote_id=?, url=?, error=NULL, posted_wall=? "
-                          "WHERE clip_id=? AND account_id=?", (remote_id, url, now, clip_id, account_id))
-                c.execute("UPDATE posts SET thumb='wait', thumb_next=?, thumb_tries=0 WHERE clip_id=? AND account_id=? AND platform='youtube' AND EXISTS "
-                          f"(SELECT 1 FROM clips c WHERE c.id=clip_id AND json_extract({_JSON},'$.thumb') IS NOT NULL)", (now + 60, clip_id, account_id))
-                row = c.execute("SELECT platform FROM posts WHERE clip_id=? AND account_id=?",
-                                (clip_id, account_id)).fetchone()
-                clip = c.execute("SELECT video_id, ig_status, uploaded_wall FROM clips WHERE id=?", (clip_id,)).fetchone()
-                if row and clip:
-                    if row["platform"] == "youtube" and not clip["video_id"]:
-                        c.execute("UPDATE clips SET video_id=?, url=?, uploaded_wall=?, yt_channel=COALESCE(?, yt_channel) "
-                                  "WHERE id=?", (remote_id, url, now, legacy_channel, clip_id))
-                    elif row["platform"] == "instagram" and clip["ig_status"] != "posted":
-                        c.execute("UPDATE clips SET ig_status='posted', ig_media_id=?, ig_url=?, ig_posted_wall=?, "
-                                  "ig_error=NULL WHERE id=?", (remote_id, url, now, clip_id))
-                    c.execute("UPDATE clips SET status='uploaded', error=NULL, uploaded_wall=COALESCE(uploaded_wall, ?) "
-                              "WHERE id=? AND status IN ('pending','uploading','failed','rejected')", (now, clip_id))
+                self._done(c, clip_id, account_id, remote_id, url, legacy_channel)
                 c.commit()
             finally:
                 c.close()
+
+    @staticmethod
+    def _done(c, clip_id, account_id, remote_id, url, legacy_channel):
+        now = time.time()
+        c.execute("UPDATE posts SET status='posted', remote_id=?, url=?, error=NULL, posted_wall=? "
+                  "WHERE clip_id=? AND account_id=?", (remote_id, url, now, clip_id, account_id))
+        c.execute("UPDATE posts SET thumb='wait', thumb_next=?, thumb_tries=0 WHERE clip_id=? AND account_id=? AND platform='youtube' AND EXISTS "
+                  f"(SELECT 1 FROM clips c WHERE c.id=clip_id AND json_extract({_JSON},'$.thumb') IS NOT NULL)", (now + 60, clip_id, account_id))
+        row = c.execute("SELECT platform FROM posts WHERE clip_id=? AND account_id=?",
+                        (clip_id, account_id)).fetchone()
+        clip = c.execute("SELECT video_id, ig_status, uploaded_wall FROM clips WHERE id=?", (clip_id,)).fetchone()
+        if row and clip:
+            if row["platform"] == "youtube" and not clip["video_id"]:
+                c.execute("UPDATE clips SET video_id=?, url=?, uploaded_wall=?, yt_channel=COALESCE(?, yt_channel) "
+                          "WHERE id=?", (remote_id, url, now, legacy_channel, clip_id))
+            elif row["platform"] == "instagram" and clip["ig_status"] != "posted":
+                c.execute("UPDATE clips SET ig_status='posted', ig_media_id=?, ig_url=?, ig_posted_wall=?, "
+                          "ig_error=NULL WHERE id=?", (remote_id, url, now, clip_id))
+            c.execute("UPDATE clips SET status='uploaded', error=NULL, uploaded_wall=COALESCE(uploaded_wall, ?) "
+                      "WHERE id=? AND status IN ('pending','uploading','failed','rejected')", (now, clip_id))
 
     def thumb_due(self, account_id, now) -> dict | None:
         """The oldest posted video that still needs its thumbnail and may be tried now."""
@@ -602,17 +607,19 @@ class Store:
             c = self._conn()
             try:
                 ok = c.execute("UPDATE posts SET status='posted' WHERE clip_id=? AND account_id=? AND status='failed' AND error LIKE 'interrupted%'", (clip_id, account_id)).rowcount
+                if ok:
+                    self._done(c, clip_id, account_id, remote_id, url, legacy_channel)
+                    c.execute("UPDATE posts SET posted_wall=created_wall, thumb=CASE WHEN remote_id='' THEN NULL ELSE thumb END WHERE clip_id=? AND account_id=?", (clip_id, account_id))
                 c.commit()
+                return bool(ok)
             finally:
                 c.close()
-        if ok:
-            self.mark_post_done(clip_id, account_id, remote_id, url, legacy_channel)
-            self._run("UPDATE posts SET posted_wall=created_wall, thumb=CASE WHEN remote_id='' THEN NULL ELSE thumb END WHERE clip_id=? AND account_id=?", (clip_id, account_id))
-        return bool(ok)
 
     def take_back(self, before: float, error: str):
-        """Posts by hand that were asked for before that time and have not begun. "failed", not removed: then no automatic post takes the clip."""
-        self._run("UPDATE posts SET status='failed', error=? WHERE status='queued' AND created_wall<?", (error, before))
+        """Posts by hand that were asked for before that time and have not begun. "failed", not removed: then no automatic post takes the clip.
+        One that is on its way only gets the error: when it comes back unsent, it is not sent later (release_post, posting._post_one)."""
+        self._run("UPDATE posts SET status=CASE status WHEN 'queued' THEN 'failed' ELSE status END, error=? "
+                  "WHERE (status='queued' OR status='posting' AND manual=1) AND created_wall<?", (error, before))
 
     def queued_manual(self, account_id) -> list[dict]:
         rows = self._run("SELECT * FROM posts WHERE account_id=? AND status='queued' AND manual=1 ORDER BY created_wall",

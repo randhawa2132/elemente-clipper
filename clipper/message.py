@@ -428,4 +428,4 @@ def results(store) -> dict:
     rows = store._run("SELECT t.side, r.views, r.likes, json_extract(i.numbers,'$.averageViewPercentage') watched FROM message_turns t JOIN results r ON r.clip_id=t.clip_id AND r.age=48 LEFT JOIN insights i ON i.video_id=r.video_id "
                       "WHERE t.state='done' AND r.views IS NOT NULL", (), "all")
     out = {name: growth.side([r for r in rows if r["side"] == name]) for name in ("with", "without")}
-    return {**out, "need": growth.RULE_N, "winner": growth.winner(out)}
+    return {**out, "need": growth.RULE_N, "winner": growth.settled(store, "card", out)}

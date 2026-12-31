@@ -9,6 +9,7 @@ working backend, else file). The env var CLIPPER_SECRETS=file forces the file ba
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from .platform_utils import is_windows, replace_file, secure_chmod
+from .platform_utils import file_lock, is_windows, replace_file, secure_chmod
 
 log = logging.getLogger("clipper.secrets")
 
@@ -98,6 +99,13 @@ def _fname(name: str) -> Path:
     return _dir() / (re.sub(r"[^A-Za-z0-9._-]", "_", _check_name(name)) + ".secret")
 
 
+@contextlib.contextmanager
+def _writing():
+    """One change at a time in all processes: the page saves a new sign-in while the poster renews the old one."""
+    with _lock, file_lock(_dir().with_suffix(".lock")):
+        yield
+
+
 def _file_get(name: str) -> str | None:
     try:
         return _fname(name).read_text(encoding="utf-8")
@@ -150,7 +158,7 @@ def _remember(value: str | None) -> None:
             elif isinstance(x, list):
                 for v in x:
                     walk(v)
-            elif isinstance(x, str) and len(x) >= 12:
+            elif isinstance(x, str) and len(x) >= 12 and not x.startswith("http") and x != "googleapis.com":      # addresses and the names of permissions are no secrets
                 vals.add(x)
         walk(d)
     except ValueError:
@@ -166,49 +174,86 @@ def get(name: str) -> str | None:
             v = _file_get(name)     # first: set() leaves a file only when the keychain did not take the value, so it is the newer one
             if v is None:
                 import keyring
-                v = keyring.get_password(_state["service"], name)
+                try:
+                    v = keyring.get_password(_state["service"], name)
+                except Exception as e:  # noqa: BLE001  (locked since the start, access refused)
+                    raise SecretError(f"the keychain of this computer did not answer ({e.__class__.__name__})") from None
         else:
             v = _file_get(name)
     _remember(v)
-    return v
+    return v or None            # an empty file: see delete()
 
 
 def set(name: str, value: str) -> None:  # noqa: A001  (spec'd API name)
     if not isinstance(value, str) or not value:
         raise SecretError("empty secret")
-    with _lock:
-        _check_name(name)
-        if backend() == "keychain":
-            import keyring
-            if is_windows() and len(value) > KEYCHAIN_MAX_CHARS_WINDOWS:
-                # Windows Credential Manager caps a credential at 2560 bytes (about 1280 UTF-16 characters)
-                _file_set(name, value)
-                try:
-                    keyring.delete_password(_state["service"], name)
-                except Exception:  # noqa: BLE001
-                    pass
-            else:
-                try:
-                    keyring.set_password(_state["service"], name, value)
-                    _file_delete(name)
-                except Exception as e:  # noqa: BLE001  (locked keychain, size limit, backend quirk)
-                    log.warning("keychain write failed (%s): keeping this secret in the 0600 file store", e.__class__.__name__)
-                    _file_set(name, value)
-        else:
-            _file_set(name, value)
+    _check_name(name)
+    with _writing():
+        _set(name, value)
     _remember(value)
 
 
-def delete(name: str) -> None:
-    with _lock:
-        _check_name(name)
-        if backend() == "keychain":
-            import keyring
-            try:
-                keyring.delete_password(_state["service"], name)
-            except keyring.errors.PasswordDeleteError:
-                pass
+def replace(name: str, old: str, new: str) -> bool:
+    """set(), but only while the stored value still is `old`. False = somebody changed or deleted it meanwhile."""
+    with _writing():
+        if get(name) != old:
+            return False
+        _set(name, new)
+    _remember(new)
+    return True
+
+
+def _set(name: str, value: str) -> None:
+    if backend() != "keychain":
+        _file_set(name, value)
+        return
+    import keyring
+    if is_windows() and len(value) > KEYCHAIN_MAX_CHARS_WINDOWS:
+        # Windows Credential Manager caps a credential at 2560 bytes (about 1280 UTF-16 characters)
+        _file_set(name, value)
+        try:
+            keyring.delete_password(_state["service"], name)
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    try:
+        keyring.set_password(_state["service"], name, value)
         _file_delete(name)
+    except Exception as e:  # noqa: BLE001  (locked keychain, size limit, backend quirk)
+        log.warning("keychain write failed (%s): keeping this secret in the 0600 file store", e.__class__.__name__)
+        _file_set(name, value)
+
+
+def _keychain_forgets(name: str) -> bool:
+    """Take a secret out of the keychain, also when this process fell back to the file store. False = it may still be in there."""
+    if os.environ.get("CLIPPER_SECRETS", "").strip().lower() == "file" or _state["pref"] == "file":
+        return True
+    try:
+        import keyring
+        from keyring.backends import fail
+        if isinstance(keyring.get_keyring(), fail.Keyring):         # this computer has none
+            return True
+    except Exception:  # noqa: BLE001  (not installed, or nothing that works)
+        return True
+    try:
+        keyring.delete_password(_state["service"], name)
+        return True
+    except Exception as e:  # noqa: BLE001  (not there, or on macOS any refusal)
+        try:
+            return keyring.get_password(_state["service"], name) is None
+        except Exception:  # noqa: BLE001
+            log.warning("the keychain did not delete %s (%s): it is not used any more", name, e.__class__.__name__)
+            return False
+
+
+def delete(name: str) -> None:
+    """After this get() gives None, whatever the keychain says: an empty file stands for "deleted" when the keychain kept its copy."""
+    _check_name(name)
+    with _writing():
+        if _keychain_forgets(name):
+            _file_delete(name)
+        else:
+            _file_set(name, "")
 
 
 def has(name: str) -> bool:

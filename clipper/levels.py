@@ -25,6 +25,7 @@ MORE, LESS = 1.3, 0.7       # a kind of clip that brings this much of the usual 
 BETTER = 1.2                # of the other half: a test has to be clearly ahead
 TOO_LONG = 21 * DAY         # a test that did not get its clips by then ends
 BY_USER = "You took it back."
+BY_HAND = "You switched on the new score."
 AWAY = 60 * DAY             # what the user took back does not return before that
 SCORE = 6                   # changes.level of the new score: not a step of the ladder
 FEWER = 0.8                 # it goes off when 60 clips (growth.EXAM) bring less than this share of the 60 before it
@@ -34,6 +35,9 @@ RULE = {2: "Measured: typical views after 48 hours, 15 new clips against the 30 
 RULE[4] = RULE[2]
 TRIALS = ("layout", "gameplay", "title", "hours")
 FORMS = {"question": "a real question that the clip answers", "quote": "the strongest line that is really said, in quotation marks", "statement": "a plain statement of what happens"}
+
+
+OF = f"COALESCE(json_extract(NULLIF(detail,''),'$.aud'),'{audience.DEFAULT}')=?"        # a change made for one setup
 
 
 def _rows(store, where: str = "1", args=()) -> list[dict]:
@@ -92,7 +96,9 @@ def trial(store, clip_id: str, kind: str, aud: str | None = None) -> dict | None
 
 def hour_trial(store, clip: dict) -> dict | None:
     t = trial(store, clip["id"], "hours", audience.of(clip))
-    return t if t and (clip.get("created_wall") or 0) >= _rows(store, "id=?", (t["id"],))[0]["started"] else None
+    if not t or (clip.get("created_wall") or 0) < _rows(store, "id=?", (t["id"],))[0]["started"]:
+        return None
+    return {**t, "arm": _half(t["id"], clip["id"])}         # also once kept: all clips in one block of 4 hours would halve the number of posts
 
 
 def may_test(store, who: str, now: float | None = None) -> bool:
@@ -105,8 +111,9 @@ def may_test(store, who: str, now: float | None = None) -> bool:
     for name, table, col in (("layout", "layout_turns", "layout"), ("card", "message_turns", "side")):
         if not store._run("SELECT 1 FROM sqlite_master WHERE name=?", (table,), "one") or not (first := store._run(f"SELECT MIN(created_wall) t FROM {table}", (), "one")["t"]):
             continue
+        away = sum(min(TOO_LONG, max(0.0, r["ended"] - max(r["started"], first))) for r in _rows(store, "level>1 AND ended IS NOT NULL"))        # no clip took part in it then
         n = [r["n"] for r in store._run(f"SELECT COUNT(*) n FROM {table} t JOIN results r ON r.clip_id=t.clip_id AND r.age=48 WHERE t.state='done' AND r.views IS NOT NULL GROUP BY t.{col}", (), "all")]
-        over.add(name) if len(n) == 2 and min(n) >= growth.RULE_N or now - first > TOO_LONG else open_.append((first, name))
+        over.add(name) if len(n) == 2 and min(n) >= growth.RULE_N or now - first - away > TOO_LONG else open_.append((first, name))
     won = who == "layout" and who in over and bool(growth.layouts(store)["winner"])         # then 1 clip in 5 keeps looking at the other side
     return min(open_)[1] == who if open_ else who not in over or won
 
@@ -148,7 +155,7 @@ def faults(cfg, store, now: float) -> dict[str, str]:
         if a.get("enabled", True) and accounts.state(cfg, a, now) != "connected":
             out[f"account {a['id']}"] = f"{a.get('name') or a['id']} has a problem: {accounts.runtime(cfg, a['id']).get('error') or 'it must be connected again'}."
     no = store._run("SELECT error FROM posts WHERE status IN ('failed','skipped') AND created_wall>?", (now - WEEK,), "all")
-    if len(no) >= 3:
+    if len(no) >= 3 and len(no) >= 0.2 * (len(no) + len(growth._posts(store, now - WEEK))):
         out["posts"] = f"YouTube did not take {len(no)} posts this week, most often: {Counter(str(r['error'] or 'no reason given')[:120] for r in no).most_common(1)[0][0]}."
     if len(lost := growth.gone(store, now - WEEK, seen=True)) >= 3:
         out["gone"] = f"{len(lost)} videos vanished from YouTube this week. Look for claims in YouTube Studio, under Content."
@@ -177,6 +184,7 @@ def measured(rows: list[dict]) -> tuple[list, list]:
 
 def in_a_row(rows: list[dict]) -> bool:
     """The last 10 clips all stayed under half of what the clips before them usually had."""
+    rows = [r for r in rows if r["age"] == 48]          # older clips may have a later number, and views only grow
     old, new = rows[:-10], rows[-10:]
     return len(old) >= N and all(r["views"] < 0.5 * _typical(old) for r in new)
 
@@ -191,7 +199,7 @@ def _judge(store, row: dict, rows: list[dict], now: float) -> None:
             a, b = _typical(arm["new"]), _typical(arm["old"])
             bad = growth.worse(growth.side(arm["new"]), growth.side(arm["old"]))
             good = a >= BETTER * b and a > 0 and not bad
-            _end(store, row, "kept" if good else "undone", f"Typical views: {a:,.0f} with the change, {b:,.0f} without. " + ("All clips get it now." if good else f"But {bad}, so it is taken back." if bad and a >= BETTER * b else "Not clearly better, so it is taken back."), now)
+            _end(store, row, "kept" if good else "undone", f"Typical views: {a:,.0f} with the change, {b:,.0f} without. " + (("Half of the clips go on waiting for these hours, so the number of posts stays." if row["kind"] == "hours" else "All clips get it now.") if good else f"But {bad}, so it is taken back." if bad and a >= BETTER * b else "Not clearly better, so it is taken back."), now)
         elif late:
             _end(store, row, "undone", "Not enough clips in 3 weeks to compare, so it is taken back.", now)
         return
@@ -225,7 +233,11 @@ def _score(cfg, store, rows: list[dict], now: float) -> None:
     n = growth.EXAM
     on = (C.read_settings_overrides().get("youtube") or {}).get("new_choice", getattr(cfg.youtube, "new_choice", False))      # the page may have saved it a second ago
     row = (_rows(store, "level=? AND state IN ('on','kept')", (SCORE,)) or [None])[-1]
-    if row and not on:                          # switched off on the page
+    if row and on and row["aud"] != audience.key(cfg):          # other viewers: their clips are no measure for it, and it did not pass its exam for them
+        if row["text"] != BY_HAND:
+            _switch(cfg, False)
+        store._run("UPDATE changes SET state='done', result='You chose other viewers.', ended=? WHERE id=?", (now, row["id"]))
+    elif row and not on:                          # switched off on the page
         store._run("UPDATE changes SET state='undone', result=?, ended=? WHERE id=?", (BY_USER, now, row["id"]))
     elif row:
         d, after = row["detail"], [r for r in rows if r["at"] > row["started"]]
@@ -240,12 +252,12 @@ def _score(cfg, store, rows: list[dict], now: float) -> None:
             log.info("new score off: %s", said)
             notify.send(cfg, "run", "The new score is off again", said, phone=True)
         elif len(part) == n:
-            store._run("UPDATE changes SET state='kept', result=?, detail=? WHERE id=?", (f"Typical views: {d['before']:,.0f} before, {_typical(part):,.0f} in the last {n} clips. It stays.", json.dumps({**d, "looked": d["looked"] + 1}), row["id"]))
+            store._run("UPDATE changes SET state='kept', result=?, detail=? WHERE id=?", (f"Typical views: {d['before']:,.0f} before, {_typical(part):,.0f} in the last {n} clips. It stays.", json.dumps({**d, "looked": d["looked"] + 1, "before": _typical(part), "was": growth.side(part)}), row["id"]))
         elif row["state"] == "on" and now - row["started"] > TOO_LONG:         # few posts: watched on, but other changes need not wait
             store._run("UPDATE changes SET state='kept' WHERE id=?", (row["id"],))
     elif on:                                    # switched on by hand: watched in the same way
-        store._run("INSERT INTO changes(level, kind, detail, text, started, state) VALUES(?,'score',?,'You switched on the new score.',?,'on')",
-                   (SCORE, json.dumps({"looked": 0, "before": _typical(rows[-n:]) if rows else 0, "was": growth.side(rows[-n:])}), now))
+        store._run("INSERT INTO changes(level, kind, detail, text, started, state) VALUES(?,'score',?,?,?,'on')",
+                   (SCORE, json.dumps({"looked": 0, "before": _typical(rows[-n:]) if rows else 0, "was": growth.side(rows[-n:]), "aud": audience.key(cfg)}), BY_HAND, now))
     elif (e := growth.last_exam(store, audience.key(cfg))) and e["passed"] and not score_away(store, now) and not _rows(store, "state='on' OR level=? AND ended>=?", (SCORE, e["at"])):
         _switch(cfg, True)
         _put(cfg, store, now, SCORE, "score", f"The new score passed its test, so it now ranks your clips. Its best third held {e['new']['top']} of {e['winners']} clips over 1,000 views, the usual score's best third {e['old']['top']}. "
@@ -255,7 +267,7 @@ def _score(cfg, store, rows: list[dict], now: float) -> None:
 # ---------------------------------------------------------------- the next step
 def _fewer(cfg, store, rows, now: float) -> None:
     from . import growth
-    store._run("UPDATE changes SET state='done', ended=? WHERE state='kept' AND level=2", (now,))       # the new one takes its place
+    store._run(f"UPDATE changes SET state='done', ended=COALESCE(ended,?) WHERE state='kept' AND level=2 AND {OF}", (now, audience.key(cfg)))       # the new one takes its place
     first, wait = measured(rows)
     say = lambda k: ", ".join(f"{a.lower()}: {b}" for a, b in k)      # noqa: E731
     _put(cfg, store, now, 2, "best only", f"At most {BEST_A_DAY} posts a day, the best ones." + (f" First: {say(first)}." if first else "") + (f" Last: {say(wait)}." if wait else "")
@@ -336,6 +348,8 @@ def step(cfg, store, now: float | None = None) -> None:
     for r in _rows(store, "state='on' AND level!=?", (SCORE,)):
         if r["aud"] == aud:
             _judge(store, r, rows, now)
+        else:                                   # it gets no more clips, and while it is on nothing else can be compared
+            _end(store, r, "undone", "You chose other viewers before it was measured, so it is taken back.", now)
     _score(cfg, store, rows, now)
     if any(r["aud"] == aud or r["level"] == SCORE for r in _rows(store, "state='on' OR level=? AND state='undone' AND result!=? AND ended>?", (SCORE, BY_USER, now - WEEK))):
         return                                  # after the new score went off by its results, the usual one gets a week first
@@ -363,10 +377,10 @@ def step(cfg, store, now: float | None = None) -> None:
             if told and told["state"] == "fault" and ({*why} <= {*told["detail"]["faults"]} or now - told["started"] < DAY):
                 store._run("UPDATE changes SET text=? WHERE id=?", (text, told["id"]))         # the numbers of now, without a new notice
             elif not told or now - told["started"] >= DAY:
-                store._run("UPDATE changes SET state='done', ended=? WHERE state='fault'", (now,))
+                store._run(f"UPDATE changes SET state='done', ended=? WHERE state='fault' AND {OF}", (now, aud))
                 _put(cfg, store, now, 1, "fault", text, "fault", faults=[*why])
             return
-        store._run("UPDATE changes SET state='done', ended=?, result='It is gone.' WHERE state='fault'", (now,))
+        store._run(f"UPDATE changes SET state='done', ended=?, result='It is gone.' WHERE state='fault' AND {OF}", (now, aud))
         if not done or done[-1]["text"] != NO_FAULT:
             store._run("INSERT INTO changes(level, kind, text, started, state, detail) VALUES(1, 'fault', ?, ?, 'done', ?)", (NO_FAULT, now, own))
         level, began = 2, 0

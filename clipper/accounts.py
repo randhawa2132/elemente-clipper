@@ -69,13 +69,17 @@ def _empty() -> dict:
 
 def load(cfg) -> dict:
     """The registry (a private copy), cached by mtime. A missing or unreadable file gives an empty registry. Hours and
-    languages always are those of the account's viewers (Settings, Your viewers): older files had their own."""
+    languages always are those of the account's viewers (Settings, Your viewers): older files had their own.
+    Only the languages of several channels that share the clips stay until each has its viewers: else clips go to the wrong channel."""
     from . import audience
     data = _read(cfg)
+    rule = lambda a: tuple(tuple(sorted((a.get("criteria") or {}).get(k) or [])) for k in ("langs", "exclude_langs"))      # noqa: E731
+    shared = len({(rule(a)) for a in data["accounts"]}) > 1         # an old file that sends languages to different channels, also when some of them have their viewers already
     for a in data["accounts"]:
         v = audience.current(cfg, audience.of(a))
         a.setdefault("limits", {}).update(quiet_hours=v["quiet"], quiet_tz=v["tz"])
-        a.setdefault("criteria", {}).update(langs=[], exclude_langs=[])
+        if a.get("audience") or not shared:
+            a.setdefault("criteria", {}).update(langs=[], exclude_langs=[])
         if a.get("platform") == "youtube":
             a.setdefault("youtube", {})["default_language"] = "en" if "english" in v["titles"] else v["audio"]
     return data
@@ -143,6 +147,8 @@ class _FileLock:
 
 def _mutate(cfg, fn):
     with _FileLock(cfg):
+        if exists(cfg) and not isinstance(_read_json(path(cfg)), dict):        # load() takes it for empty: saving that would lose every account
+            raise AccountError("The list of accounts (data/accounts.json) cannot be read, so nothing was changed. Put back a copy from data/backups.")
         data = load(cfg)
         out = fn(data)
         save(cfg, data)
@@ -668,24 +674,28 @@ def _secret_in_use(data: dict, secret: str, skip_account: str | None = None, ski
     return any(c.get("secret") == secret and c["id"] != skip_conn for c in data["connections"])
 
 
+def _forget(secret: str) -> None:
+    """Before the entry goes: while it is still in the list the user can try again."""
+    try:
+        secrets.delete(secret)
+    except (OSError, secrets.SecretError) as e:
+        log.warning("could not delete %s: %s", secret, e.__class__.__name__)
+        raise AccountError("The saved sign-in could not be deleted, so nothing was removed. Try again.") from None
+
+
 def remove(cfg, account_id: str) -> bool:
     """Remove an account; its secret goes too when nothing else uses it. A Meta connection stays (it is removed on its own)."""
     def work(data):
         a = next((x for x in data["accounts"] if x["id"] == account_id), None)
         if not a:
-            return None
+            return False
         data["accounts"] = [x for x in data["accounts"] if x["id"] != account_id]
         sec = a.get("secret")
-        drop = bool(sec) and a["platform"] == "youtube" and not _secret_in_use(data, sec)
-        return sec if drop else ""
-    sec = _mutate(cfg, work)
-    if sec is None:
+        if sec and a["platform"] == "youtube" and not _secret_in_use(data, sec):
+            _forget(sec)
+        return True
+    if not _mutate(cfg, work):
         return False
-    if sec:
-        try:
-            secrets.delete(sec)
-        except Exception:  # noqa: BLE001
-            log.warning("could not delete secret for %s", account_id)
     clear_runtime(cfg, account_id)
     return True
 
@@ -702,13 +712,10 @@ def remove_connection(cfg, conn_id: str, force: bool = False) -> list[str]:
             raise AccountError("no such connection")
         data["accounts"] = [a for a in data["accounts"] if a.get("connection") != conn_id]
         data["connections"] = [x for x in data["connections"] if x["id"] != conn_id]
-        return users, c.get("secret")
-    users, sec = _mutate(cfg, work)
-    if sec:
-        try:
-            secrets.delete(sec)
-        except Exception:  # noqa: BLE001
-            log.warning("could not delete secret for %s", conn_id)
+        if c.get("secret"):
+            _forget(c["secret"])
+        return users
+    users = _mutate(cfg, work)
     for u in users:
         clear_runtime(cfg, u)
     return users

@@ -108,7 +108,7 @@ function draw(){const D=V.draft,wiz=open||!!D;
  const k=(id||V.now.id)+V.now.choices.text;if(k!==shown){if(shown&&!id)window.acLoad();shown=k;window.vwId=id;window.vwShow()}          // also after a switch or another way of writing
  clearTimeout(timer);if(V.next||D&&["looking","building","writing"].includes(D.state))timer=setTimeout(load,4000)}
 async function load(){if(!here())return;try{const r=await fetch("/api/viewers-setup"),j=await r.json();if(!r.ok)throw new Error(j.error||"This page cannot reach Clipper. Try again.");
- const k=JSON.stringify(j);if(V&&k===last){clearTimeout(timer);timer=setTimeout(load,4000);return}last=k;V=j;if(!late)draw()}catch(e){say(e.message,true)}}
+ const k=JSON.stringify(j);if(V&&k===last){clearTimeout(timer);timer=setTimeout(load,4000);return}last=k;V=j;if(!late)draw()}catch(e){say(e.message,true);clearTimeout(timer);timer=setTimeout(load,8000)}}
 fetch("/api/viewers-setup").then(r=>r.json()).then(j=>{if(j.options)$("#au-likes").replaceChildren(...Object.entries(j.options.likes).map(([k,n])=>{const l=mk("label","chk"),i=mk("input");i.type="checkbox";i.value=k;l.append(i,mk("span","",n));return l}))}).catch(()=>{}).finally(load);
 $("#au-f").addEventListener("change",changed);$("#au-f").addEventListener("submit",e=>e.preventDefault());
 addEventListener("hashchange",()=>{last="";load()})})();

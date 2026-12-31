@@ -363,7 +363,8 @@ def _usable(clips: list[dict], now: float) -> dict[str, int]:
 @_reading()
 def _few_views(clips, bud, key: str, now: float) -> dict[str, str]:
     """{stream key: why} for streamers whose posts do clearly worse than our other posts of the same age on the same channel."""
-    of = {c["video_id"]: _key(c) for c in clips if trends.VIDEO_ID_RE.match(c.get("video_id") or "") and (c.get("uploaded_wall") or 0) > now - POST_DAYS * DAY}
+    from .growth import FIXED                   # clips from before began with a frozen picture
+    of = {c["video_id"]: _key(c) for c in clips if trends.VIDEO_ID_RE.match(c.get("video_id") or "") and (c.get("uploaded_wall") or 0) > now - POST_DAYS * DAY and (c.get("created_wall") or 0) >= FIXED}
     groups: dict[tuple, list] = {}
     for vid, m in trends._api_enrich(bud, key, list(of)).items():
         age = (now - (trends.parse_ts(m["published"]) or now)) / DAY
@@ -408,14 +409,17 @@ def _wrong_language(aud: dict, clips: list[dict]) -> str:
 def _weak(cfg, store, rows, st, bud, key: str, now: float) -> list[tuple[int, dict, str]]:
     """[(order, row, why)], surest first. Only rows that may be touched, only with enough evidence."""
     aud, clips, out = audience.current(cfg), store.list(), []
-    usable = _usable(clips, now)
+    from . import levels
+    usable, paused = _usable(clips, now), levels.rules(store, aud["id"])["pause"]
     judged = [(r, C.entry_key(r)) for r in _on(rows) if not r.get("star") and (r.get("keep_until") or 0) < now]
     old = {k for _r, k in judged if st["since"].get(k, now) < now - JUDGE_AFTER * DAY}
     views = _few_views(clips, bud, key, now) if old else {}
     for r, k in judged:
         since = st["since"].get(k, now)
         mine = [c for c in clips if _key(c) == k and (c.get("created_wall") or 0) > since]
-        if why := _wrong_language(aud, mine):
+        if k in paused:                 # nothing of them goes out, so the place is for somebody new
+            out.append((0, r, "Paused, because their clips brought the fewest views."))
+        elif why := _wrong_language(aud, mine):
             out.append((0, r, why))
         elif k not in old:
             continue
@@ -787,7 +791,7 @@ def find(cfg, text) -> list[dict]:
     def note(c: dict) -> str:
         try:
             return _fit(aud, _streams(bud, key, c["id"], time.time()))
-        except ApiError:                    # a channel without uploads gives an error
+        except (ApiError, BudgetExceeded):  # a channel without uploads gives an error; the channel itself was found
             return ""
     try:
         if video:

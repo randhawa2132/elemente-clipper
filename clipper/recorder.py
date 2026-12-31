@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import csv
 import json
 import logging
@@ -86,12 +87,13 @@ class Session:
 
     def _watch_anchors(self):
         while True:
+            ended = self.ended.is_set()         # read first: else the last row can come between the look at the list and this
             segs = self.segments()
             now = time.time()
             for _, _, end in segs[self._seen:]:
                 self.anchors.append((now, end))
             self._seen = max(self._seen, len(segs))
-            if self.ended.is_set():
+            if ended:
                 return
             time.sleep(1)
 
@@ -280,31 +282,32 @@ class Recorder:
         sdir = self.cfg.sessions_dir / self.channel / stamp
         sdir.mkdir(parents=True, exist_ok=True)
         sess = Session(self.channel, sdir, start_wall)
-        sess.meta = {"channel": self.channel, "platform": self.src.platform, "url": self.src.url,
-                     "start_wall": start_wall,
-                     "started_iso": datetime.fromtimestamp(start_wall).astimezone().isoformat()}
-        self.apply_info_to_session(sess)
-        sess.write_meta()
-        # only video + audio: Kick/Twitch also carry timed-metadata (ID3) tracks whose timestamps break the muxer
-        # after a gap ("Error submitting a packet to the muxer"), which used to end the whole recording session
-        ff_cmd = [find_bin("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error",
-                  "-fflags", "+discardcorrupt", "-i", "pipe:0",
-                  "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-f", "segment",
-                  "-segment_time", str(self.rc.segment_seconds), "-segment_format", "mpegts",
-                  "-segment_list", str(sess.csv_path), "-segment_list_type", "csv",
-                  str(sdir / "seg_%06d.ts")]
-        ff = subprocess.Popen(ffmpeg_cmd(ff_cmd), stdin=subprocess.PIPE, stderr=open(sdir / "ffmpeg.log", "wb"),
-                              **popen_kwargs(low=False, new_group=True))
-        self._ff = ff
-        _register(ff)
-        self.session = sess
-        self.log.info("STREAM LIVE: recording session %s", sdir)
-        if self.on_session:
-            try:
-                self.on_session(sess)
-            except Exception:
-                self.log.exception("on_session failed")
+        ff = None
         try:
+            sess.meta = {"channel": self.channel, "platform": self.src.platform, "url": self.src.url,
+                         "start_wall": start_wall,
+                         "started_iso": datetime.fromtimestamp(start_wall).astimezone().isoformat()}
+            self.apply_info_to_session(sess)
+            sess.write_meta()
+            # only video + audio: Kick/Twitch also carry timed-metadata (ID3) tracks whose timestamps break the muxer
+            # after a gap ("Error submitting a packet to the muxer"), which used to end the whole recording session
+            ff_cmd = [find_bin("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error",
+                      "-fflags", "+discardcorrupt", "-i", "pipe:0",
+                      "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-f", "segment",
+                      "-segment_time", str(self.rc.segment_seconds), "-segment_format", "mpegts",
+                      "-segment_list", str(sess.csv_path), "-segment_list_type", "csv",
+                      str(sdir / "seg_%06d.ts")]
+            ff = subprocess.Popen(ffmpeg_cmd(ff_cmd), stdin=subprocess.PIPE, stderr=open(sdir / "ffmpeg.log", "wb"),
+                                  **popen_kwargs(low=False, new_group=True))
+            self._ff = ff
+            _register(ff)
+            self.session = sess
+            self.log.info("STREAM LIVE: recording session %s", sdir)
+            if self.on_session:
+                try:
+                    self.on_session(sess)
+                except Exception:
+                    self.log.exception("on_session failed")
             data, checked = first, time.time()
             while data:
                 ff.stdin.write(data)
@@ -322,14 +325,17 @@ class Recorder:
             if sl.poll() is None:
                 sl.terminate()
         finally:
-            try:
-                ff.stdin.close()
-            except OSError:
-                pass
-            try:
-                ff.wait(30)
-            except subprocess.TimeoutExpired:
-                ff.terminate()
+            if ff:
+                try:
+                    ff.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    ff.wait(30)
+                except subprocess.TimeoutExpired:
+                    ff.terminate()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        ff.wait(10)             # it writes the row of its last segment at the very end
             sess.end_wall = time.time()
             sess.ended.set()
             sess.meta["end_wall"] = sess.end_wall

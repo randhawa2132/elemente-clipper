@@ -798,7 +798,9 @@ def need(cfg) -> list[str] | None:
         return [{"enough": f"There are enough examples for {w}. Your playbook can be built.", "few": f"There are not enough examples for {w} yet.",
                  "profile": f"Your viewers in {w} are described. Please check the lines.", "ready": f"Everything is ready for {w}.",
                  "failed": f"The setup for {w} stopped. Nothing was changed."}[dr["state"]], "Go on", "#settings/viewers"]
-    here = audience.key(cfg)
+    here, old = audience.key(cfg), str(cfg.niche.default or "").strip().lower()
+    if old not in ("", "gaming", niches.default_id(cfg)) and niches.exists(cfg, old):        # "gaming" was the built-in value, nobody chose it
+        return [f"Your niche \"{niches.get(cfg, old).name}\" does not say who watches, so clips are made for {name(_choices(cfg, here))}. Please choose your viewers.", "Choose viewers", "#settings/viewers"]
     if not _mine(cfg) and (here != audience.DEFAULT or accounts.list(cfg)):
         return [f"Connect a YouTube channel for {name(_choices(cfg, here))}. Clips wait until then.", "Connect a channel", "#settings/accounts"]
     if x := proposal(cfg):

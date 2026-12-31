@@ -43,32 +43,26 @@ def _category(tok: str) -> int | None:
     return next((_FIRST[k] for k, rx in REACT.items() if rx.fullmatch(w)), None)
 
 
-def pick_hook(token_counts: dict, n_msgs: int) -> str:
-    weights: dict[int, int] = {}
-    for tok, c in token_counts.items():
-        cat = _category(tok)
-        if cat is not None:
-            weights[cat] = weights.get(cat, 0) + c
-    if not weights or n_msgs <= 0:
+def reactions(text: str) -> set[int]:
+    """The kinds of reaction in one message, each once: "LOL LMAO KEKW" is one laugh."""
+    return {c for tok in text.split() if (c := _category(tok)) is not None}
+
+
+def pick_hook(reacts: list[set[int]]) -> str:
+    """reacts = reactions() of every counted message."""
+    weights = collections.Counter(c for r in reacts for c in r)
+    if not weights:
         return DEFAULT_HOOK
     best = min(weights, key=lambda k: (-weights[k], k))
-    return HOOK_TABLE[best][1] if weights[best] >= max(MIN_WEIGHT, MIN_SHARE * n_msgs) else DEFAULT_HOOK
+    return HOOK_TABLE[best][1] if weights[best] >= max(MIN_WEIGHT, MIN_SHARE * len(reacts)) else DEFAULT_HOOK
 
 
 REACTION_GROUPS = {"laugh": {0}, "shock": {3}, "hype": {1, 5}, "clip": {4}}  # indexes into HOOK_TABLE
 
 
-def reaction_mix(token_counts: dict, n_msgs: int) -> dict:
+def reaction_mix(reacts: list[set[int]]) -> dict:
     """Share of counted messages that carry a laugh / shock / hype / clip reaction token."""
-    if n_msgs <= 0:
-        return {k: 0.0 for k in REACTION_GROUPS}
-    tot = {k: 0 for k in REACTION_GROUPS}
-    for tok, c in token_counts.items():
-        cat = _category(tok)
-        for g, idx in REACTION_GROUPS.items():
-            if cat in idx:
-                tot[g] += c
-    return {g: round(min(1.0, v / n_msgs), 3) for g, v in tot.items()}
+    return {g: round(sum(bool(r & idx) for r in reacts) / max(1, len(reacts)), 3) for g, idx in REACTION_GROUPS.items()}
 
 
 def _clamp01(x: float) -> float:
@@ -236,7 +230,6 @@ class Detector:
             for tok in set(t.split()):  # each token once per message
                 tokens[tok] += 1
         texts = self.texts
-        n_msgs = count
         n_users = len(self.users)
         supers = self.supers
         self.users = collections.Counter()
@@ -275,11 +268,12 @@ class Detector:
                 self.log.exception("on_bucket failed")
         if is_spike:
             self.last_spike_ts = end
+            reacts = [reactions(t) for t in texts]
             spike = {"channel": self.channel, "wall_ts": end, "source": "chat", "count": count,
                      "users": n_users, "unique_ratio": round(ratio_u, 2), "baseline_mean": round(mean, 2),
                      "chat_z": round((count - mean) / max(std, 1.0), 2), "top_tokens": top,
-                     "samples": texts[:25], "superchats": supers, "hook": pick_hook(tokens, n_msgs),
-                     "mix": reaction_mix(tokens, n_msgs), "audio_z": None}
+                     "samples": texts[:25], "superchats": supers, "hook": pick_hook(reacts),
+                     "mix": reaction_mix(reacts), "audio_z": None}
             self.log.info("SPIKE count=%d users=%d baseline=%.1f z=%.1f hook=%r top=%s", count, n_users, mean,
                           spike["chat_z"], spike["hook"], top[:4])
             if self.on_spike:

@@ -34,11 +34,15 @@ class Check:
 def _py_fix() -> str:
     if is_windows():
         return "winget install -e --id Python.Python.3.13, then run install.bat again"
+    if not is_macos():
+        return "install Python 3.13 with the package manager of your system, then run ./install.sh again"
     return "brew install python@3.13, then run ./install.sh again"
 
 
 def _ffmpeg_fix() -> str:
-    return "winget install -e --id Gyan.FFmpeg (then open a new terminal)" if is_windows() else "brew install ffmpeg"
+    if is_windows():
+        return "winget install -e --id Gyan.FFmpeg (then open a new terminal)"
+    return "brew install ffmpeg" if is_macos() else "install ffmpeg with the package manager of your system, for example: sudo apt install ffmpeg"
 
 
 def _runs(path: str, *args: str) -> bool:

@@ -1,6 +1,6 @@
 """New videos of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls
 idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any
-other. On top of that: few a day, never two of one video close together, always behind clips of streams, and an account stops with them when YouTube takes one down."""
+other. On top of that: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down."""
 from __future__ import annotations
 
 import json
@@ -190,6 +190,16 @@ def off(cfg) -> bool:
     return bool(stops) and all(_stop_of(cfg, a, stops) for a in accounts.list(cfg) if a.get("enabled", True))
 
 
+def _today(store, account_id: str, now: float) -> list[dict]:
+    """The posts of such clips on this account in the last 24 hours, also what waits, runs or is perhaps there."""
+    return [p for p in _posts(store, now - DAY) if p["account_id"] == account_id and (p["status"] in ("posted", "posting", "queued") or p["status"] == "failed" and str(p["error"]).startswith("interrupted"))]
+
+
+def turn(store, account_id: str, now: float) -> bool:
+    """May one of them go ahead of the usual clips of streams? One a day: on days with many stream clips none would ever go out."""
+    return not _today(store, account_id, now)
+
+
 def waits(cfg, store, acct: dict, clip: dict, now: float) -> str:
     """Why a clip of a big creator's video cannot go out by itself now, "" = it can. Its own post does not count: it is also asked right before the upload."""
     if not cfg.youtube.big_creators:
@@ -206,7 +216,7 @@ def waits(cfg, store, acct: dict, clip: dict, now: float) -> str:
     read = (store._run("SELECT MAX(read_wall) t FROM results", (), "one") or {"t": 0})["t"] or 0
     if acct["platform"] == "youtube" and now - read > DAY and any(p["status"] == "posted" and p["at"] < now - DAY for p in mine):
         return "Clipper could not read your channel for 24 hours, so it does not know if YouTube took one of these clips down"
-    last = [p for p in mine if p["at"] > now - DAY and (p["status"] in ("posted", "posting", "queued") or p["status"] == "failed" and str(p["error"]).startswith("interrupted"))]
+    last = [p for p in _today(store, acct["id"], now) if p["clip_id"] != clip["id"]]
     if any(p["vid"] == ai["maker"]["vid"] for p in last):
         return "another clip of this video went out less than 24 hours ago"
     return f"{POSTS_A_DAY} clips from videos of big creators went out in 24 hours, which is the most" if len(last) >= POSTS_A_DAY else ""

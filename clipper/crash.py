@@ -59,15 +59,18 @@ def note_stop(cfg) -> None:
         write_json_atomic(_file(cfg), [*_clean(cfg), os.getpid()][-5:])
 
 
-def watch_stop(cfg, stop: threading.Event) -> None:
-    """Written at the moment the stop is asked for: a job that takes too long to end is killed later, and that is no crash either."""
+def watch_stop(cfg, stop: threading.Event) -> threading.Thread:
+    """Written at the moment the stop is asked for: a job that takes too long to end is killed later, and that is no crash either.
+    Join it before the program ends after a stop."""
     def wait():
         forget_kills(stop)
         try:
             note_stop(cfg)
         except OSError as e:
             log.warning("the stop could not be written down: %s", e)
-    threading.Thread(target=wait, daemon=True, name="note-stop").start()
+    t = threading.Thread(target=wait, daemon=True, name="note-stop")
+    t.start()
+    return t
 
 
 def was(cfg, pid) -> bool:

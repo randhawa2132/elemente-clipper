@@ -74,8 +74,11 @@ def post_account(h, account_id: str, payload: dict):
 
 
 def remove_account(h, account_id: str):
-    if not ID_RE.match(account_id) or not accounts.remove(h.cfg, account_id):
-        return h._err(404, "no such account")
+    try:
+        if not ID_RE.match(account_id) or not accounts.remove(h.cfg, account_id):
+            return h._err(404, "no such account")
+    except accounts.AccountError as e:
+        return h._err(500, str(e))
     fill.withdraw(h.cfg)
     h._json({"ok": True, "removed": account_id})
 

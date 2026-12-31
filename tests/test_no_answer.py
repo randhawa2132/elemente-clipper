@@ -107,9 +107,8 @@ def test_a_past_stream_waits_for_the_ai_and_lets_others_go_first(cfg, monkeypatc
 
 def test_posting_starts_later_when_the_start_fails(cfg, monkeypatch):
     from clipper import accounts, posting
-    bad = [True]
-    real = accounts.migrate_if_needed
-    monkeypatch.setattr(accounts, "migrate_if_needed", lambda *a: 1 / 0 if bad[0] else real(*a))
+    tries, real = [], accounts.migrate_if_needed
+    monkeypatch.setattr(accounts, "migrate_if_needed", lambda *a: tries.append(1) or (1 / 0 if len(tries) == 1 else real(*a)))
     monkeypatch.setattr(posting, "SYNC_EVERY_S", 0.05)
     monkeypatch.setattr(accounts, "list", lambda *a, **k: [{"id": "yt-a", "platform": "youtube", "enabled": True, "mode": "manual"}])
     monkeypatch.setattr(accounts, "connections", lambda c: [])
@@ -120,7 +119,8 @@ def test_posting_starts_later_when_the_start_fails(cfg, monkeypatch):
     while not e.workers and time.time() < end:
         time.sleep(0.05)
     stop.set()
-    assert "yt-a" in e.workers
+    e._thread.join(5)
+    assert "yt-a" in e.workers and len(tries) > 1
 
 
 def test_one_error_does_not_end_the_search_for_moments(monkeypatch):

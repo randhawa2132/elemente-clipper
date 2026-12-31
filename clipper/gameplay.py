@@ -463,7 +463,7 @@ def _cut(cfg, ctl, src: Path, n: int, height: int, has_audio: bool, out: Path, l
         cmd = [cutter.FFMPEG(), "-hide_banner", "-loglevel", "error", "-y", "-ss", str(n * s), "-t", str(s), "-i", str(src)]
         if not has_audio:
             cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
-        base = cutter._cover(height, fy=middle)
+        base = "tpad=stop_mode=clone:stop_duration=0.5," + cutter._cover(height, fy=middle)        # the last piece of a video is often a few pictures short
         for p in laid:
             cmd += ["-loop", "1", "-r", str(cutter.FPS), "-i", p["mask"]]
         picture = ["-filter_complex", display.graph(base, laid, cutter.FPS, 1 + (not has_audio)), "-map", "[v]"] if laid else ["-map", "0:v:0", "-vf", f"fps={cutter.FPS},{base},format=yuv420p"]
@@ -486,7 +486,7 @@ def _cut(cfg, ctl, src: Path, n: int, height: int, has_audio: bool, out: Path, l
         log.warning("%s: part %d is damaged: %s", src.parent.name, n, r.stderr[-200:])
         return False
     streams = {x.get("codec_type"): float(x.get("duration") or 0) for x in cutter.probe(out).get("streams", [])}
-    return min(streams.get("video", 0), streams.get("audio", 0)) >= s - 0.5
+    return min(streams.get("video", 0), streams.get("audio", 0)) >= s - 0.05          # a clip counts on every second of it (check.py)
 
 
 def _stills(piece: Path) -> list[list[float]]:
@@ -521,6 +521,15 @@ def _picture(cfg, vid: str, piece: Path):
 
 
 def ingest(cfg, store, ctl, job: dict, work: Path, check=None) -> dict:
+    """_ingest, but the end of yt-dlp or ffmpeg by a restart or by the user is no fault of the video."""
+    try:
+        return _ingest(cfg, store, ctl, job, work, check)
+    except Exception:
+        ctl.check()
+        raise
+
+
+def _ingest(cfg, store, ctl, job: dict, work: Path, check=None) -> dict:
     """The queue job (vod.run_job). It can stop anywhere and start again: pieces that are stored are skipped.
     check(file, size, seconds) looks at the downloaded video: what to cut, or an error (finder.py): the piece numbers, whether to
     cut them without sound, and what was seen: {"season", "player", "pieces": {number: [what, worth, best second]}}.
@@ -550,7 +559,10 @@ def ingest(cfg, store, ctl, job: dict, work: Path, check=None) -> dict:
     _check_limits(whole, meta["bytes"], list(meta["size"]), **limits)
     have = {r["n"] for r in store._run("SELECT n FROM gameplay_pieces WHERE source_id=?", (vid,), "all")}
     need = max(0, (part[1] if part else int((whole + 0.1) // cutter.PIECE_SECONDS)) - len(have)) * PIECE_BYTES
-    lack = storage._min_free(cfg) * storage.GB + need - storage.status(cfg)["free"]
+    st = storage.status(cfg)
+    if why := _problem(st):                      # a drive that does not answer has 0 bytes free
+        raise TryLater(why)
+    lack = storage._min_free(cfg) * storage.GB + need - st["free"]
     if lack > 0:
         raise TryLater(f"The USB drive has no room for this video. Free about {math.ceil(lack / 1e8) / 10:.1f} GB on it, then try again.")
     try:
@@ -610,6 +622,7 @@ def ingest(cfg, store, ctl, job: dict, work: Path, check=None) -> dict:
         elif what == "challenge" and dare:
             what = "plain"
         if not _cut(cfg, ctl, src, n, height, has_audio and not silent, out, here, upper + share / 2):
+            ctl.check()                          # ended by a stop: this piece is cut next time
             damaged += 1
             continue
         stills = _stills(out)
@@ -732,7 +745,7 @@ def _spoil(store, piece_id: str):
 
 def take(cfg, store, dur: float, work: Path, only: str = "") -> tuple[list[dict], str]:
     """Pieces for a clip of `dur` seconds, copied into `work` (key "file"). ([], why) when there are none. Never raises.
-    only = this category, when it has pieces left. A piece that cannot be read is only blamed when another one can be read after it: otherwise it is the drive."""
+    only = this category, when it has enough unused pieces. A piece that cannot be read is only blamed when another one can be read after it: otherwise it is the drive."""
     got: list[dict] = []
     failed: dict[str, OSError] = {}
     proven: dict[str, OSError] = {}              # failed, and the drive still worked afterwards
@@ -744,7 +757,8 @@ def take(cfg, store, dur: float, work: Path, only: str = "") -> tuple[list[dict]
             here = here - {file_name(r["id"]) for k in no for r in store._run("SELECT p.id FROM gameplay_pieces p JOIN gameplay_sources s ON s.id=p.source_id WHERE s.category=?", (k,), "all")}
         if only:
             rows = store._run("SELECT p.id FROM gameplay_pieces p JOIN gameplay_sources s ON s.id=p.source_id WHERE s.category=? AND p.state='on' AND p.uses=0", (only,), "all")
-            here = here & {file_name(r["id"]) for r in rows} or here
+            mine = here & {file_name(r["id"]) for r in rows}
+            here = mine if len(mine) >= need else here      # never the same piece twice in one clip
         if cfg.gameplay.volume >= 1:            # a silent import, its only sound is that of the game (imports.py)
             rows = store._run("SELECT p.id FROM gameplay_pieces p JOIN gameplay_sources s ON s.id=p.source_id WHERE s.silent=0 AND s.category!='asmr' AND p.state='on' AND p.uses=0", (), "all")
             loud = here & {file_name(r["id"]) for r in rows}
@@ -827,11 +841,11 @@ def _copy(cfg, p: dict) -> bool:
 
 
 def settle(store, pieces: list[dict], note: str, layout: str, why: str) -> dict:
-    """After the render: what goes into ai_json. A piece the render found damaged is not picked again."""
+    """After the render: what goes into ai_json. A piece the render found damaged is not picked again, one it failed with not at once."""
     if layout == "split":
         return {"gameplay": [{"id": p["id"], "source": p["source_id"], "category": CATEGORIES.get(p["category"], p["category"]), "what": p.get("what", ""),
                               **{k: p[k] for k in ("title", "channel", "url", "license")}, **({"more": json.loads(p["more"])} if p.get("more") else {})} for p in pieces], "gameplay_note": ""}
-    give_back(store, pieces)
+    give_back(store, pieces, {p["id"] for p in pieces} if note else ())
     bad = [p for p in pieces if f"{file_name(p['id'])} is damaged" in note]
     for p in bad:
         _spoil(store, p["id"])

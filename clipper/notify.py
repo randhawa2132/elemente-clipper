@@ -1,6 +1,7 @@
 """Progress reporting: desktop notifications (macOS, Windows, Linux), run counters, AI health, status.json, hourly summary."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -74,9 +75,9 @@ def build_notification(platform: str, title: str, message: str, subtitle: str = 
     platform has no notifier we can use. macOS: osascript. Windows: a PowerShell toast through the built-in
     Windows.UI.Notifications API (no module to install). Linux: notify-send."""
     if platform == "darwin":
-        script = f'display notification "{_esc(message)[:220]}" with title "{_esc(title)[:80]}"'
+        script = f'display notification "{_esc(message[:220])}" with title "{_esc(title[:80])}"'
         if subtitle:
-            script += f' subtitle "{_esc(subtitle)[:80]}"'
+            script += f' subtitle "{_esc(subtitle[:80])}"'
         if sound:
             script += f' sound name "{_esc(sound)}"'
         return ["osascript", "-e", script], {}
@@ -151,6 +152,20 @@ def _origin(url: str) -> bool:
         return False
 
 
+NEEDS_TLS = "A server on the internet needs an address that starts with https, else others can read your messages. Only one in your own network may start with http."
+
+
+def _open_line(url: str) -> bool:
+    """http to a server outside the home network: everybody on the way could read the topic and the messages."""
+    p = urlsplit(url)
+    host = (p.hostname or "").rstrip(".")
+    try:
+        far = ipaddress.ip_address(host).is_global
+    except ValueError:
+        far = "." in host and not host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost"))
+    return p.scheme == "http" and far
+
+
 def zone(cfg):
     """The user's own time zone: what their browser said, else notify.tz, else the computer's."""
     for name in (phone_state(cfg)["tz"], getattr(_ncfg(cfg), "tz", "") or ""):
@@ -183,8 +198,14 @@ def phone_set(cfg, on: bool, url: str = "", page: str = "", tz: str = "", hours:
     more = {k: v for k, v in (("page", page if _origin(page) else ""), ("tz", tz), ("night", hours)) if v}
     if not _origin(url):
         raise ValueError("The address must look like http://10.0.0.224:8090, without anything after it.")
+    if on and _open_line(url):
+        raise ValueError(NEEDS_TLS)
     if on and not secrets.get(PHONE_TOPIC):
         secrets.set(PHONE_TOPIC, "clipper-" + token_urlsafe(24))
+    if on and not phone_state(cfg)["on"]:       # what was asked while no phone listened is asked again
+        from . import accounts
+        for a in accounts.list(cfg):
+            accounts.set_runtime(cfg, a["id"], told_hot=None, asked=None)
     _phone_edit(cfg, lambda d: d.update(more, on=bool(on), url=url, failed=None, wait=d["wait"] if on else []))
     return phone_view(cfg)
 
@@ -200,6 +221,8 @@ def _phone_post(cfg, title: str, message: str, click: str = "") -> str:
     topic = secrets.get(PHONE_TOPIC)
     if not topic:
         return "Messages are not set up yet."
+    if _open_line(phone_state(cfg)["url"]):
+        return NEEDS_TLS
     body = {"topic": topic, "title": secrets.scrub(title)[:100], "message": secrets.scrub(message)[:400], "priority": 4, "tags": ["clapper"]}
     if click and (page := phone_state(cfg)["page"]):
         body["click"] = page + click
@@ -222,6 +245,22 @@ def phone_test(cfg) -> str:
     return why
 
 
+def _full(d: dict, once: str) -> bool:
+    """Are the places of the last 24 hours for this kind of message taken?"""
+    sent = [k for k, t in d["sent"].items() if 0 <= time.time() - t < 86400]
+    if once.startswith(WAIT):
+        return False
+    if once.startswith(BIG):
+        return sum(k.startswith(BIG) for k in sent) >= PHONE_BIG
+    return sum(not k.startswith((BIG, WAIT)) for k in sent) >= PHONE_A_DAY or once.startswith(HOT) and sum(k.startswith(HOT) for k in sent) >= PHONE_HOT
+
+
+def phone_room(cfg, once: str) -> bool:
+    """False = messages are on, but one like this would not be taken now, so ask again later."""
+    d = phone_state(cfg)
+    return not d["on"] or not _full(d, once)
+
+
 def _phone_put(cfg, title: str, message: str, once: str = "", always: bool = False, click: str = "") -> bool:
     """Write a message down for the phone: the same thing once a day, and PHONE_A_DAY in all. False = none to send."""
     from . import secrets
@@ -229,12 +268,10 @@ def _phone_put(cfg, title: str, message: str, once: str = "", always: bool = Fal
 
     def take(d):
         d["sent"] = {k: t for k, t in d["sent"].items() if 0 <= now - t < 86400}
-        own = sum(k.startswith((BIG, WAIT)) for k in d["sent"])
-        full = sum(k.startswith(BIG) for k in d["sent"]) >= PHONE_BIG if once.startswith(BIG) else False if once.startswith(WAIT) else len(d["sent"]) - own >= PHONE_A_DAY or once.startswith(HOT) and sum(k.startswith(HOT) for k in d["sent"]) >= PHONE_HOT
-        if not d["on"] or once in d["sent"] or full and not always:
+        if not d["on"] or once in d["sent"] or _full(d, once) and not always:
             return False
         d["sent"][once] = now
-        d["wait"].append({"at": now, "title": secrets.scrub(title), "message": secrets.scrub(message), "click": click, "once": once})
+        d["wait"].append({"at": now, "title": secrets.scrub(title), "message": secrets.scrub(message), "click": click, "once": once, "always": always})
         new.append(once)
     try:
         if phone_state(cfg)["on"]:
@@ -246,14 +283,16 @@ def _phone_put(cfg, title: str, message: str, once: str = "", always: bool = Fal
 
 def phone_flush(cfg):
     """Send what waits. A message leaves the list before it is sent and comes back when the server did not take it: so a dead server loses nothing
-    for a day, and a restart in between loses one message rather than sending it twice. No collected message goes out in the night or 2 hours late."""
+    for a day, and a restart in between loses one message rather than sending it twice. One that nothing goes on without (PHONE_ALWAYS) leaves it
+    after that: rather twice than never. A message the server refuses for what is in it is dropped, else all others wait behind it. No collected message goes out in the night or 2 hours late."""
     try:
         with file_lock(Path(cfg.data_dir) / "phone-send.lock", blocking=False):
             while (d := phone_state(cfg))["on"] and d["wait"]:
                 m, now = d["wait"][0], time.time()
                 late, once = not 0 <= now - m["at"] < 86400, str(m.get("once") or "")
                 stale = once.startswith(WAIT) and (now - m["at"] >= 7200 or night(cfg, now))
-                _phone_edit(cfg, lambda d: d.update(wait=[x for x in d["wait"] if x != m], again=[*d["again"], once][-20:] if stale else d["again"]))
+                out = lambda d: d.update(wait=[x for x in d["wait"] if x != m], again=[*d["again"], once][-20:] if stale else d["again"])      # noqa: E731
+                _phone_edit(cfg, out if late or stale or not m.get("always") else lambda d: None)      # written in every case: with a full disk it would be sent every 30 seconds
                 if late or stale:
                     continue
                 try:
@@ -263,8 +302,13 @@ def phone_flush(cfg):
                 if why:
                     if not d["failed"]:
                         log.warning("no message on the phone: %s", why)
-                    _phone_edit(cfg, lambda d: d.update(wait=[m, *d["wait"]], failed={"at": now, "why": why}))
+                    refused = why.endswith(("(error 400).", "(error 413)."))
+                    _phone_edit(cfg, lambda d: d.update(wait=[*([] if refused or not d["on"] else [m]), *(x for x in d["wait"] if x != m)], failed={"at": now, "why": why}))      # switched off meanwhile: nothing waits
+                    if refused:
+                        continue
                     return
+                if m.get("always"):
+                    _phone_edit(cfg, out)
                 if d["failed"]:
                     _phone_edit(cfg, lambda d: d.update(failed=None))
     except LockBusy:

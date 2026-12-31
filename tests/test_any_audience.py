@@ -249,7 +249,7 @@ def test_where_the_views_come_from_with_and_without_the_best_clip(cfg, st, monke
         assert st.claim_post(f"c{i}", a["id"], "youtube", True) or st._run("INSERT INTO posts (clip_id, account_id, platform, status) VALUES (?,?,?,?)", (f"c{i}", a["id"], "youtube", "posted")) is not None
         st._run("UPDATE posts SET status='posted', remote_id=?, posted_wall=? WHERE clip_id=?", (f"v{i}", time.time() - 9 * 86400, f"c{i}"))
 
-    def query(creds, start, end, metrics, dim, filters=""):
+    def query(creds, start, end, metrics, dim, filters="", **k):
         if dim == "video":
             return [{"video": "v0", "views": 900}, {"video": "v1", "views": 100}]
         return [{"country": "BR", "views": 890}, {"country": "IN", "views": 10}] if filters == "video==v0" else [{"country": "BR", "views": 900}, {"country": "IN", "views": 100}]

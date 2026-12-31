@@ -9,5 +9,5 @@ from clipper import spikes
                                          ("kk", ""), ("ha", ""), ("jija", ""), ("kya", ""), ("क्या?", ""), ("fire", ""), ("are", ""), ("bhai", ""), ("clippers", ""), ("op", "")])
 def test_chat_reacts_in_every_language(word, group):
     """On 8,136 real messages of a Hindi stream the words of Twitch alone recognised 4.4 of 100, these 5.9."""
-    mix = spikes.reaction_mix({word: 10}, 10)
+    mix = spikes.reaction_mix([spikes.reactions(word)] * 10)
     assert {k for k, v in mix.items() if v} == ({group} if group else set())

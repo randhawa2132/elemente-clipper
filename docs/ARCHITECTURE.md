@@ -49,7 +49,7 @@ The commands, the settings and what every other file leans on.
 
 CLI: python -m clipper <command>.
 
-943 lines. Uses: accounts, brain, chat, config, crash, cutter, doctor, export, growth, instagram, janitor, niches, notify, platform_utils, posting, recorder, review, secrets, selftest, senses, setups, sources, spikes, store, story, streamset, trends, vod, youtube. Used by: started directly. Tests that import it: test_doctor, test_models_cmd, test_pace, test_platform, test_workflow.
+951 lines. Uses: accounts, brain, chat, config, crash, cutter, doctor, export, growth, instagram, janitor, message, niches, notify, platform_utils, posting, recorder, review, secrets, selftest, senses, setups, sources, spikes, store, story, streamset, trends, vod, vodchat, youtube. Used by: started directly. Tests that import it: test_doctor, test_fix_posting, test_models_cmd, test_pace, test_platform, test_review_31, test_workflow.
 
 ### `clipper/__init__.py`
 
@@ -61,7 +61,7 @@ Live clipper for any niche (gaming, IRL, podcasts, events, ...): multi-platform 
 
 TOML config loading (stdlib tomllib) with defaults, plus binary lookup helpers.
 
-948 lines. Uses: platform_utils, secrets, sources. Used by: __main__, accounts, audience, audio, brain, captions, check, crash, cutter, doctor, fill, finder, gameplay, gemini, imports, insights, janitor, levels, makers, names, niches, notify, platform_utils, posting, recorder, review, review_accounts, scout, second, secrets, selftest, senses, setups, sources, tags, thumbs, trends, viewers, vod. Tests that import it: test_ai_backend, test_any_audience, test_audience, test_doctor, test_fill, test_finder, test_imports, test_levels, test_makers, test_names, test_old_data, test_platform, test_scout, test_setups, test_tags, test_thumbs, test_title_language, test_transcripts, test_trends_day, test_trends_niche, test_workflow.
+950 lines. Uses: platform_utils, secrets, sources. Used by: __main__, accounts, audience, audio, brain, captions, check, crash, cutter, doctor, fill, finder, gameplay, gemini, imports, insights, janitor, levels, makers, names, niches, notify, platform_utils, posting, recorder, review, review_accounts, scout, second, secrets, selftest, senses, setups, sources, tags, thumbs, trends, viewers, vod. Tests that import it: test_ai_backend, test_any_audience, test_audience, test_doctor, test_fill, test_finder, test_fix_posting, test_fix_research, test_imports, test_levels, test_makers, test_names, test_old_data, test_platform, test_scout, test_setups, test_tags, test_thumbs, test_title_language, test_transcripts, test_trends_day, test_trends_niche, test_workflow.
 
 ### `clipper/platform_utils.py`
 
@@ -91,7 +91,7 @@ All checks look at sys.platform / os.name at call time (not import time) so test
 
 SQLite clip queue. One connection per call, guarded by a lock.
 
-648 lines. Uses: nothing of ours. Used by: __main__, accounts, cutter, posting, review, selftest, series, setups, story, vod, youtube. Tests that import it: test_audience, test_crash, test_cut_faults, test_finder, test_gameplay, test_growth, test_imports, test_layout, test_methods, test_names, test_names_review, test_no_answer, test_old_data, test_pace, test_scout, test_series, test_storage, test_story, test_thumbs, test_transcripts, test_trends_day, test_trends_niche, test_workflow.
+655 lines. Uses: nothing of ours. Used by: __main__, accounts, cutter, posting, review, selftest, series, setups, story, vod, youtube. Tests that import it: test_audience, test_crash, test_cut_faults, test_finder, test_fix_making, test_fix_posting, test_fix_words, test_gameplay, test_growth, test_imports, test_layout, test_methods, test_names, test_names_review, test_no_answer, test_old_data, test_pace, test_review_31, test_scout, test_series, test_storage, test_story, test_thumbs, test_transcripts, test_trends_day, test_trends_niche, test_workflow.
 
 ### `clipper/secrets.py`
 
@@ -109,13 +109,13 @@ working backend, else file). The env var CLIPPER_SECRETS=file forces the file ba
 
 </details>
 
-285 lines. Uses: config, platform_utils. Used by: __main__, accounts, ai, captions, config, connect, doctor, gemini, insights, instagram, janitor, notify, posting, review, review_accounts, stock, trends, youtube. Tests that import it: test_ai_backend, test_doctor, test_gemini, test_insights, test_key_routes, test_platform, test_setup_card, test_stock, test_workflow.
+330 lines. Uses: config, platform_utils. Used by: __main__, accounts, ai, captions, config, connect, doctor, gemini, insights, instagram, janitor, notify, posting, review, review_accounts, stock, trends, youtube. Tests that import it: test_ai_backend, test_doctor, test_fix_posting, test_gemini, test_insights, test_key_routes, test_platform, test_setup_card, test_stock, test_workflow.
 
 ### `clipper/doctor.py`
 
 `python -m clipper doctor`: every check returns Check(level, name, detail, fix). Levels: OK, WARN (the app runs, something is missing or optional), FAIL (the app cannot do its job). The review page's "Get set up" card reuses check_ai / check_accounts / check_streams (/api/setup), so nothing here ever makes a paid or network call.
 
-291 lines. Uses: accounts, ai, brain, config, fonts, platform_utils, secrets, senses. Used by: __main__, review_accounts. Tests that import it: test_doctor, test_look.
+295 lines. Uses: accounts, ai, brain, config, fonts, platform_utils, secrets, senses. Used by: __main__, review_accounts. Tests that import it: test_doctor, test_fix_posting, test_look.
 
 ### `clipper/selftest.py`
 
@@ -148,13 +148,13 @@ rest in the normal way, so that looks like a normal stop: the counter of the con
 
 </details>
 
-75 lines. Uses: config. Used by: __main__, cutter, story, vod. Tests that import it: test_crash, test_workflow.
+78 lines. Uses: config. Used by: __main__, cutter, story, vod. Tests that import it: test_crash, test_fix_posting, test_workflow.
 
 ### `clipper/notify.py`
 
 Progress reporting: desktop notifications (macOS, Windows, Linux), run counters, AI health, status.json, hourly summary.
 
-472 lines. Uses: config, platform_utils, recorder, secrets. Used by: __main__, captions, cutter, instagram, janitor, levels, makers, posting, review, setups, trends. Tests that import it: test_ask, test_cut_faults, test_makers, test_no_answer, test_pace, test_platform, test_transcripts, test_trends_day, test_workflow.
+516 lines. Uses: accounts, config, platform_utils, recorder, secrets. Used by: __main__, captions, cutter, instagram, janitor, levels, makers, posting, review, setups, trends. Tests that import it: test_ask, test_cut_faults, test_fix_posting, test_makers, test_no_answer, test_pace, test_platform, test_review_31, test_transcripts, test_trends_day, test_workflow.
 
 ### `clipper/fonts.py`
 
@@ -183,7 +183,7 @@ One recorder, one chat reader and one detector for each streamer.
 
 Stream sources: URL parsing, live metadata (game / title / display name), SEO keyword matching.
 
-413 lines. Uses: config, niches, platform_utils. Used by: __main__, ai, config, cutter, fill, kickchat, names, posting, review, scout, streamset, vod, vodchat, youtube, ytchat, ytproxy. Tests that import it: test_gameplay.
+413 lines. Uses: config, niches, platform_utils. Used by: __main__, ai, config, cutter, fill, kickchat, names, posting, review, scout, streamset, vod, vodchat, youtube, ytchat, ytproxy. Tests that import it: test_fix_making, test_gameplay.
 
 ### `clipper/streamset.py`
 
@@ -198,13 +198,13 @@ event. `StreamSet.apply(desired_sources)` diffs the wanted list against what run
 
 </details>
 
-173 lines. Uses: audio, brain, chat, recorder, sources, spikes. Used by: __main__. Tests that import it: none directly.
+173 lines. Uses: audio, brain, chat, recorder, sources, spikes. Used by: __main__. Tests that import it: test_fix_making.
 
 ### `clipper/recorder.py`
 
 Per-stream recorder: streamlink -> python pump -> ffmpeg segment muxer.
 
-352 lines. Uses: config, platform_utils. Used by: __main__, ai, notify, streamset. Tests that import it: test_workflow.
+358 lines. Uses: config, platform_utils. Used by: __main__, ai, janitor, notify, streamset. Tests that import it: test_fix_making, test_workflow.
 
 ### `clipper/chat.py`
 
@@ -222,7 +222,7 @@ Kick chat reader (anonymous). Kick's realtime layer moved from Pusher to Centrif
 
 Anonymous YouTube live chat via InnerTube (no API key from the user, no Data API quota).
 
-187 lines. Uses: chat, sources. Used by: chat, vod, vodchat. Tests that import it: test_superchat.
+187 lines. Uses: chat, sources. Used by: chat, vod, vodchat. Tests that import it: test_fix_making, test_superchat.
 
 ### `clipper/ytproxy.py`
 
@@ -250,7 +250,7 @@ Per-second loudness of the recorded segments, rolling baseline, z-scores and sus
 
 Moment detection: chat spikes over fixed wall-clock buckets, audio triggers, and a 0-10 pre-score.
 
-289 lines. Uses: languages. Used by: __main__, cutter, streamset, vod. Tests that import it: test_chat_words, test_no_answer.
+283 lines. Uses: languages. Used by: __main__, cutter, streamset, vod. Tests that import it: test_chat_words, test_fix_making, test_no_answer, test_review_31.
 
 ## Finished streams and videos
 
@@ -275,7 +275,7 @@ Public API (used by the watcher, the review server and the CLI):
 
 </details>
 
-1679 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
+1689 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
 
 ### `clipper/vodchat.py`
 
@@ -292,19 +292,19 @@ audio-only detection. Slow work is split into time slices fetched in parallel (t
 
 </details>
 
-398 lines. Uses: kickchat, sources, ytchat. Used by: vod. Tests that import it: test_makers, test_message, test_superchat.
+402 lines. Uses: kickchat, sources, ytchat. Used by: __main__, vod. Tests that import it: test_fix_words, test_makers, test_message, test_superchat.
 
 ### `clipper/fill.py`
 
 Past streams that start by themselves when clips run short (youtube.fill_from_past). The queue worker calls idle(); it adds one ordinary past-stream job, and its clips go through the same judge and the same posting rules as any other.
 
-233 lines. Uses: accounts, audience, config, growth, platform_utils, posting, sources, vod. Used by: makers, posting, review, review_accounts, vod. Tests that import it: test_fill, test_methods.
+235 lines. Uses: accounts, audience, config, growth, platform_utils, posting, sources, vod. Used by: makers, posting, review, review_accounts, vod. Tests that import it: test_fill, test_methods.
 
 ### `clipper/makers.py`
 
-New videos of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any other. On top of that: few a day, never two of one video close together, always behind clips of streams, and an account stops with them when YouTube takes one down.
+New videos of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any other. On top of that: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down.
 
-323 lines. Uses: accounts, audience, config, fill, gameplay, notify, platform_utils, trends, vod. Used by: cutter, growth, posting, review, vod. Tests that import it: test_makers, test_trends_day.
+333 lines. Uses: accounts, audience, config, fill, gameplay, notify, platform_utils, trends, vod. Used by: cutter, growth, posting, review, vod. Tests that import it: test_fix_posting, test_makers, test_trends_day.
 
 ### `clipper/imports.py`
 
@@ -393,7 +393,7 @@ reports "reason"; motion, speech and the curve keep working.
 
 </details>
 
-830 lines. Uses: config, platform_utils. Used by: __main__, brain, cutter, doctor, finder, message, story, thumbs. Tests that import it: test_check, test_finder, test_layout, test_models_cmd, test_series.
+838 lines. Uses: config, platform_utils. Used by: __main__, brain, cutter, doctor, finder, message, story, thumbs. Tests that import it: test_check, test_finder, test_fix_making, test_layout, test_models_cmd, test_series.
 
 ### `clipper/brain.py`
 
@@ -416,19 +416,19 @@ pipeline (motion, speech, chat, loudness) keeps working.
 
 </details>
 
-580 lines. Uses: ai, captions, clean, config, fonts, niches, platform_utils, senses. Used by: __main__, ai, cutter, doctor, finder, message, streamset, thumbs, vod. Tests that import it: test_any_audience, test_caption_language, test_cut_faults, test_judge, test_makers, test_transcripts.
+588 lines. Uses: ai, captions, clean, config, fonts, niches, platform_utils, senses. Used by: __main__, ai, cutter, doctor, finder, message, streamset, thumbs, vod. Tests that import it: test_any_audience, test_caption_language, test_cut_faults, test_fix_making, test_judge, test_makers, test_transcripts.
 
 ### `clipper/ai.py`
 
 AI moment analysis (Claude Code CLI, headless), output validation, and the heuristic fallback.
 
-1239 lines. Uses: audience, brain, clean, hinglish, languages, names, niches, platform_utils, recorder, secrets, sources, tags, thumbs, trends, viewers. Used by: brain, cutter, doctor, export, finder, hinglish, message, review_accounts, second, setups, story, thumbs, trends, viewers, youtube. Tests that import it: test_ai_backend, test_any_audience, test_audience, test_caption_language, test_check, test_cut_faults, test_doctor, test_finder, test_growth, test_imports, test_judge, test_key_routes, test_makers, test_message, test_methods, test_names, test_names_review, test_no_answer, test_old_data, test_setup_card, test_setups, test_stock, test_story, test_tags, test_three_languages, test_thumbs, test_title_language, test_transcripts, test_trends_day, test_trends_niche, test_viewers.
+1272 lines. Uses: audience, brain, clean, hinglish, languages, names, niches, platform_utils, recorder, secrets, sources, tags, thumbs, trends, viewers. Used by: brain, cutter, doctor, export, finder, hinglish, message, review_accounts, second, setups, stock, story, thumbs, trends, viewers, youtube. Tests that import it: test_ai_backend, test_any_audience, test_audience, test_caption_language, test_check, test_cut_faults, test_doctor, test_finder, test_fix_making, test_fix_words, test_growth, test_imports, test_judge, test_key_routes, test_makers, test_message, test_methods, test_names, test_names_review, test_no_answer, test_old_data, test_review_31, test_setup_card, test_setups, test_stock, test_story, test_tags, test_three_languages, test_thumbs, test_title_language, test_transcripts, test_trends_day, test_trends_niche, test_viewers.
 
 ### `clipper/second.py`
 
 A second look at the cut, right before it is made, by a judge that did not choose it: pictures of its first second, around the payoff and of its end, and what is said, as a viewer gets it. The first judge's reasons are not shown, else it only agrees. One question for each clip that is good enough to be posted. The verdict stands in ai_json["second"] for growth.py; only a payoff that is clearly missing holds the clip (posting.eligible), and the user can still post it by hand. When the end is empty or about something else, the same answer says where to stop. No answer = the clip goes on as before.
 
-126 lines. Uses: ai, config, platform_utils. Used by: cutter. Tests that import it: test_cut_faults, test_makers, test_methods, test_thumbs.
+129 lines. Uses: ai, config, platform_utils, thumbs. Used by: cutter. Tests that import it: test_cut_faults, test_fix_making, test_fix_words, test_makers, test_methods, test_review_31, test_thumbs.
 
 ### `clipper/names.py`
 
@@ -454,7 +454,7 @@ A wrong name is worse than none: a name nobody wrote or said in the stream is ne
 
 </details>
 
-367 lines. Uses: audience, config, hinglish, niches, platform_utils, sources. Used by: ai, cutter, review, scout, story, tags, thumbs, trends, youtube. Tests that import it: test_audience, test_judge, test_names, test_names_review, test_scout, test_tags, test_trends_day.
+368 lines. Uses: audience, config, hinglish, niches, platform_utils, sources. Used by: ai, cutter, review, scout, story, tags, thumbs, trends, youtube. Tests that import it: test_audience, test_fix_words, test_judge, test_names, test_names_review, test_scout, test_tags, test_trends_day.
 
 ### `clipper/clean.py`
 
@@ -469,7 +469,7 @@ and slurs break every platform's hate-speech rules, so burned-in text and metada
 
 </details>
 
-52 lines. Uses: languages. Used by: ai, brain, captions, story, tags, thumbs. Tests that import it: test_any_audience, test_names, test_names_review.
+65 lines. Uses: languages. Used by: ai, brain, captions, cutter, story, tags, thumbs. Tests that import it: test_any_audience, test_fix_words, test_names, test_names_review, test_review_31.
 
 ## Making the clip
 
@@ -479,7 +479,7 @@ From the chosen seconds to a finished 1080x1920 video with its picture.
 
 Cut worker: spike -> analysis window -> whisper once -> AI (or heuristic) picks the range -> vertical render.
 
-1059 lines. Uses: ai, audience, brain, captions, check, config, crash, fonts, gameplay, growth, languages, levels, makers, message, names, niches, notify, platform_utils, posting, second, senses, sources, spikes, store, story, thumbs. Used by: __main__, check, finder, gameplay, gemini, imports, message, selftest, stock, story, vod, watermark. Tests that import it: test_card, test_check, test_crash, test_cut_faults, test_display, test_fill, test_finder, test_gameplay, test_growth, test_imports, test_judge, test_layout, test_makers, test_message, test_methods, test_names_review, test_no_answer, test_series, test_stock, test_story, test_thumbs, test_transcripts.
+1081 lines. Uses: ai, audience, brain, captions, check, clean, config, crash, fonts, gameplay, growth, languages, levels, makers, message, names, niches, notify, platform_utils, posting, second, senses, sources, spikes, store, story, thumbs. Used by: __main__, check, finder, gameplay, gemini, imports, message, selftest, stock, story, vod, watermark. Tests that import it: test_card, test_check, test_crash, test_cut_faults, test_display, test_fill, test_finder, test_fix_making, test_fix_posting, test_gameplay, test_growth, test_imports, test_judge, test_layout, test_makers, test_message, test_methods, test_names_review, test_no_answer, test_review_31, test_series, test_stock, test_story, test_thumbs, test_transcripts.
 
 ### `clipper/captions.py`
 
@@ -501,7 +501,7 @@ caption_words() applies the captions.hindi setting (hinglish / hindi / english).
 
 </details>
 
-263 lines. Uses: ai. Used by: ai, audience, captions, languages, message, names, story, tags, thumbs. Tests that import it: test_caption_language, test_names, test_names_review, test_three_languages, test_transcripts.
+263 lines. Uses: ai. Used by: ai, audience, captions, languages, message, names, story, tags, thumbs. Tests that import it: test_caption_language, test_fix_words, test_names, test_names_review, test_three_languages, test_transcripts.
 
 ### `clipper/display.py`
 
@@ -531,7 +531,7 @@ strip()    four small pictures of the opening, kept in data/opening after the vi
 
 </details>
 
-172 lines. Uses: config, cutter, platform_utils. Used by: cutter, growth, story, trends. Tests that import it: test_check, test_cut_faults, test_layout.
+172 lines. Uses: config, cutter, platform_utils. Used by: cutter, growth, story, trends. Tests that import it: test_check, test_cut_faults, test_fix_making, test_layout.
 
 ### `clipper/thumbs.py`
 
@@ -549,13 +549,13 @@ A clip never waits for or fails because of its thumbnail: make() returns None an
 
 </details>
 
-713 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review. Tests that import it: test_check, test_cut_faults, test_growth, test_message, test_methods, test_three_languages, test_thumbs.
+757 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
 
 ### `clipper/message.py`
 
 Super Chat card: when the streamer reads a Super Chat out loud, the clip starts there and the message stands on the border as a card, by turns with clips of the same kind without it. In doubt there is no card. Hooks: cutter.py (find, plan, turned), vod.py (replay), growth_page.py (results).
 
-431 lines. Uses: ai, brain, cutter, display, fonts, gameplay, growth, hinglish, languages, levels, senses. Used by: cutter, growth_page, vod. Tests that import it: test_any_audience, test_levels, test_message, test_three_languages.
+431 lines. Uses: ai, brain, cutter, display, fonts, gameplay, growth, hinglish, languages, levels, senses. Used by: __main__, cutter, growth_page, vod. Tests that import it: test_any_audience, test_levels, test_message, test_review_31, test_three_languages.
 
 ### `clipper/story.py`
 
@@ -578,7 +578,7 @@ A story that leaves a question open is made as 2 or 3 videos instead (series.py)
 
 </details>
 
-910 lines. Uses: ai, audience, captions, check, clean, crash, cutter, hinglish, languages, names, niches, platform_utils, posting, senses, series, store, trends, vod. Used by: __main__, cutter, imports, vod. Tests that import it: test_crash, test_cut_faults, test_imports, test_makers, test_no_answer, test_series, test_story, test_three_languages.
+928 lines. Uses: ai, audience, captions, check, clean, crash, cutter, hinglish, languages, names, niches, platform_utils, posting, senses, series, store, trends, vod. Used by: __main__, cutter, imports, vod. Tests that import it: test_crash, test_cut_faults, test_fix_making, test_imports, test_makers, test_no_answer, test_series, test_story, test_three_languages.
 
 ### `clipper/series.py`
 
@@ -594,7 +594,7 @@ are there and good, each later one only after the one before is on the same chan
 
 </details>
 
-116 lines. Uses: languages, store. Used by: growth, posting, review, story, thumbs. Tests that import it: test_series, test_three_languages.
+117 lines. Uses: languages, store. Used by: growth, posting, review, story, thumbs. Tests that import it: test_review_31, test_series, test_three_languages.
 
 ### `clipper/watermark.py`
 
@@ -609,7 +609,7 @@ Settings: [watermark] in config.toml (enabled, text, style, opacity, size) with 
 
 </details>
 
-159 lines. Uses: captions, cutter, platform_utils. Used by: imports, posting, review, selftest. Tests that import it: test_imports, test_layout, test_pace, test_storage.
+159 lines. Uses: captions, cutter, platform_utils. Used by: imports, posting, review, selftest. Tests that import it: test_fix_posting, test_imports, test_layout, test_pace, test_storage.
 
 ### `clipper/export.py`
 
@@ -623,7 +623,7 @@ Never touches the DB (read only).
 
 </details>
 
-162 lines. Uses: ai, gameplay, imports, niches, storage, tags. Used by: __main__, instagram, review. Tests that import it: test_gameplay, test_imports, test_names, test_tags, test_thumbs.
+162 lines. Uses: ai, gameplay, imports, niches, storage, tags. Used by: __main__, instagram, review. Tests that import it: test_fix_posting, test_gameplay, test_imports, test_names, test_tags, test_thumbs.
 
 ## Gameplay below the streamer
 
@@ -643,7 +643,7 @@ lost. Clips render from their own copy: a slow, full or missing drive can cost a
 
 </details>
 
-993 lines. Uses: config, cutter, display, platform_utils, stock, storage, vod. Used by: cutter, export, finder, imports, levels, makers, message, review, stock, vod, youtube. Tests that import it: test_check, test_crash, test_cut_faults, test_display, test_finder, test_gameplay, test_gemini, test_growth, test_imports, test_makers, test_message, test_methods, test_stock, test_story.
+1007 lines. Uses: config, cutter, display, platform_utils, stock, storage, vod. Used by: cutter, export, finder, imports, levels, makers, message, review, stock, vod, youtube. Tests that import it: test_check, test_crash, test_cut_faults, test_display, test_finder, test_fix_making, test_gameplay, test_gemini, test_growth, test_imports, test_makers, test_message, test_methods, test_stock, test_story.
 
 ### `clipper/finder.py`
 
@@ -662,7 +662,7 @@ Hooks: vod.VodWorker.run (idle), vod.run_job (fetch), review.py (view, act), con
 
 </details>
 
-1031 lines. Uses: ai, brain, config, cutter, fonts, gameplay, gemini, growth, platform_utils, senses, stock, storage, trends, vod. Used by: connect, review, vod. Tests that import it: test_cut_faults, test_finder, test_gemini, test_stock.
+1046 lines. Uses: ai, brain, config, cutter, fonts, gameplay, gemini, growth, platform_utils, senses, stock, storage, trends, vod. Used by: connect, review, vod. Tests that import it: test_cut_faults, test_finder, test_fix_making, test_gemini, test_stock.
 
 ### `clipper/stock.py`
 
@@ -682,7 +682,7 @@ What a part looks like (it is stored, and goes into the queue job as it is):
 
 </details>
 
-365 lines. Uses: cutter, fonts, gameplay, platform_utils, secrets. Used by: finder, gameplay. Tests that import it: test_cut_faults, test_finder, test_stock.
+369 lines. Uses: ai, cutter, fonts, gameplay, platform_utils, secrets. Used by: finder, gameplay. Tests that import it: test_cut_faults, test_finder, test_fix_making, test_review_31, test_stock.
 
 ## Storage
 
@@ -702,7 +702,7 @@ Names are checked, links are never followed, and nothing here deletes a folder.
 
 </details>
 
-333 lines. Uses: nothing of ours. Used by: export, finder, gameplay, janitor, posting, review, review_accounts. Tests that import it: test_audience, test_finder, test_gameplay, test_pace, test_storage.
+337 lines. Uses: nothing of ours. Used by: export, finder, gameplay, janitor, posting, review, review_accounts. Tests that import it: test_audience, test_finder, test_fix_making, test_fix_posting, test_gameplay, test_pace, test_review_31, test_storage.
 
 ### `clipper/janitor.py`
 
@@ -721,7 +721,7 @@ while that channel is live).
 
 </details>
 
-345 lines. Uses: accounts, captions, config, notify, platform_utils, secrets, storage, thumbs. Used by: __main__, review. Tests that import it: test_storage, test_thumbs, test_transcripts, test_workflow.
+362 lines. Uses: accounts, captions, config, notify, platform_utils, recorder, secrets, storage, thumbs. Used by: __main__, review. Tests that import it: test_fix_posting, test_review_31, test_storage, test_thumbs, test_transcripts, test_workflow.
 
 ## Who it is for
 
@@ -743,7 +743,7 @@ A clip keeps the setup it was made for in ai_json["audience"] and the column cli
 
 </details>
 
-260 lines. Uses: config, hinglish, languages, niches. Used by: accounts, ai, cutter, fill, growth, imports, insights, levels, makers, names, posting, review, scout, setups, story, tags, thumbs, trends, viewers, viewers_page, vod, youtube. Tests that import it: test_any_audience, test_audience, test_imports, test_judge, test_makers, test_names_review, test_pace, test_setups, test_story, test_three_languages, test_viewers.
+260 lines. Uses: config, hinglish, languages, niches. Used by: accounts, ai, cutter, fill, growth, imports, insights, levels, makers, names, posting, review, scout, setups, story, tags, thumbs, trends, viewers, viewers_page, vod, youtube. Tests that import it: test_any_audience, test_audience, test_fix_research, test_fix_words, test_imports, test_judge, test_makers, test_names_review, test_pace, test_review_31, test_setups, test_story, test_three_languages, test_viewers.
 
 ### `clipper/languages.py`
 
@@ -758,7 +758,7 @@ Scribe v2, read on 31 December 2026; Whisper knows all of them), a font that dra
 
 </details>
 
-312 lines. Uses: hinglish. Used by: ai, audience, captions, clean, cutter, message, niches, scout, series, setups, spikes, story, thumbs, youtube. Tests that import it: test_any_audience, test_judge, test_methods, test_series, test_three_languages, test_thumbs.
+313 lines. Uses: hinglish. Used by: ai, audience, captions, clean, cutter, message, niches, scout, series, setups, spikes, story, thumbs, youtube. Tests that import it: test_any_audience, test_fix_words, test_judge, test_methods, test_review_31, test_series, test_three_languages, test_thumbs.
 
 ### `clipper/niches.py`
 
@@ -783,7 +783,7 @@ Pack.detect_weights / Pack.transcript_scan (stored, not used yet).
 
 </details>
 
-540 lines. Uses: config, languages. Used by: __main__, accounts, ai, audience, brain, cutter, export, names, review, scout, setups, sources, story, tags, trends, viewers, vod, youtube. Tests that import it: test_any_audience, test_audience, test_caption_language, test_game_gate, test_judge, test_makers, test_names, test_names_review, test_old_data, test_scout, test_setups, test_tags, test_three_languages, test_title_language, test_trends_day, test_trends_niche, test_viewers.
+544 lines. Uses: config, languages. Used by: __main__, accounts, ai, audience, brain, cutter, export, names, review, scout, setups, sources, story, tags, trends, viewers, vod, youtube. Tests that import it: test_any_audience, test_audience, test_caption_language, test_fix_making, test_fix_research, test_game_gate, test_judge, test_makers, test_names, test_names_review, test_old_data, test_scout, test_setups, test_tags, test_three_languages, test_title_language, test_trends_day, test_trends_niche, test_viewers.
 
 ### `clipper/setups.py`
 
@@ -801,7 +801,7 @@ looking > enough | few | later > building > profile > writing > ready. failed = 
 
 </details>
 
-869 lines. Uses: accounts, ai, audience, config, insights, languages, niches, notify, platform_utils, scout, store, trends, viewers, vod. Used by: __main__, insights, review, setups_page, viewers, viewers_page. Tests that import it: test_any_audience, test_setups, test_three_languages.
+871 lines. Uses: accounts, ai, audience, config, insights, languages, niches, notify, platform_utils, scout, store, trends, viewers, vod. Used by: __main__, insights, review, setups_page, viewers, viewers_page. Tests that import it: test_any_audience, test_review_31, test_setups, test_three_languages.
 
 ### `clipper/viewers.py`
 
@@ -834,7 +834,7 @@ State: data/scout-<setup>.json. streams.json and this file change under the same
 
 </details>
 
-827 lines. Uses: audience, captions, config, languages, names, niches, platform_utils, sources, trends, ytproxy. Used by: levels, review, setups, vod. Tests that import it: test_any_audience, test_scout, test_setups, test_three_languages.
+831 lines. Uses: audience, captions, config, growth, languages, levels, names, niches, platform_utils, sources, trends, ytproxy. Used by: levels, review, setups, vod. Tests that import it: test_any_audience, test_fix_research, test_scout, test_setups, test_three_languages.
 
 ## Research and learning
 
@@ -889,7 +889,7 @@ Hot sources: videos >= 600 s (long videos, livestream VODs) matching the topic, 
 
 </details>
 
-3210 lines. Uses: accounts, ai, audience, check, config, growth, insights, instagram, levels, names, niches, notify, platform_utils, secrets, tags, viewers. Used by: __main__, ai, finder, gemini, growth, insights, makers, posting, review, scout, setups, story, tags, viewers, viewers_page. Tests that import it: test_any_audience, test_audience, test_finder, test_gameplay, test_gemini, test_growth, test_levels, test_makers, test_names_review, test_scout, test_setups, test_stock, test_story, test_tags, test_title_language, test_trends_day, test_trends_niche, test_viewers, test_workflow.
+3213 lines. Uses: accounts, ai, audience, check, config, growth, insights, instagram, levels, names, niches, notify, platform_utils, secrets, tags, viewers. Used by: __main__, ai, finder, gemini, growth, insights, makers, posting, review, scout, setups, story, tags, viewers, viewers_page. Tests that import it: test_any_audience, test_audience, test_finder, test_fix_research, test_gameplay, test_gemini, test_growth, test_levels, test_makers, test_names_review, test_scout, test_setups, test_stock, test_story, test_tags, test_title_language, test_trends_day, test_trends_niche, test_viewers, test_workflow.
 
 ### `clipper/tags.py`
 
@@ -905,7 +905,7 @@ A tag is written small and without spaces: "#Carry Minati" = "carryminati".
 
 </details>
 
-350 lines. Uses: audience, clean, config, hinglish, names, niches, platform_utils, trends. Used by: ai, export, review, trends, youtube. Tests that import it: test_any_audience, test_tags, test_three_languages.
+354 lines. Uses: audience, clean, config, hinglish, names, niches, platform_utils, trends. Used by: ai, export, review, trends, youtube. Tests that import it: test_any_audience, test_fix_words, test_tags, test_three_languages.
 
 ### `clipper/insights.py`
 
@@ -920,7 +920,7 @@ never 0. Nothing here touches the account's state: posting goes on whatever Goog
 
 </details>
 
-301 lines. Uses: accounts, audience, config, platform_utils, secrets, setups, trends, viewers, youtube. Used by: growth, setups, trends. Tests that import it: test_any_audience, test_insights, test_trends_niche.
+302 lines. Uses: accounts, audience, config, growth, platform_utils, secrets, setups, trends, viewers, youtube. Used by: growth, setups, trends. Tests that import it: test_any_audience, test_fix_research, test_insights, test_trends_niche.
 
 ### `clipper/growth.py`
 
@@ -941,7 +941,7 @@ Nothing here may stop a post: callers get an empty answer when something is wron
 
 </details>
 
-699 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, levels, message, posting, review, trends. Tests that import it: test_growth, test_levels, test_makers, test_message, test_methods, test_series, test_trends_day, test_trends_niche.
+709 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
 
 ### `clipper/levels.py`
 
@@ -959,7 +959,7 @@ Levels 1 to 4 go by themselves, undo() takes any of them back. Nothing is delete
 
 </details>
 
-399 lines. Uses: accounts, audience, captions, config, gameplay, growth, notify, posting, scout, viewers. Used by: cutter, growth, message, posting, review, trends. Tests that import it: test_growth, test_levels, test_pace.
+413 lines. Uses: accounts, audience, captions, config, gameplay, growth, notify, posting, scout, viewers. Used by: cutter, growth, message, posting, review, scout, trends. Tests that import it: test_fix_research, test_growth, test_levels, test_pace.
 
 ## Posting
 
@@ -978,7 +978,7 @@ Also holds the one-time migration from the old config.toml + token files, and th
 
 </details>
 
-866 lines. Uses: audience, config, niches, platform_utils, secrets, store. Used by: __main__, connect, doctor, fill, imports, insights, instagram, janitor, levels, makers, posting, review, review_accounts, setups, trends, youtube. Tests that import it: test_any_audience, test_audience, test_fill, test_fresh_accounts, test_imports, test_insights, test_makers, test_no_answer, test_old_data, test_pace, test_setups, test_storage, test_thumbs, test_workflow.
+873 lines. Uses: audience, config, niches, platform_utils, secrets, store. Used by: __main__, connect, doctor, fill, imports, insights, instagram, janitor, levels, makers, notify, posting, review, review_accounts, setups, trends, youtube. Tests that import it: test_any_audience, test_audience, test_fill, test_fix_posting, test_fresh_accounts, test_imports, test_insights, test_makers, test_no_answer, test_old_data, test_pace, test_review_31, test_setups, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/posting.py`
 
@@ -995,13 +995,13 @@ the user's own daily number, but never the platform ceiling.
 
 </details>
 
-1364 lines. Uses: accounts, audience, captions, config, fill, growth, instagram, levels, makers, notify, platform_utils, secrets, series, sources, storage, store, trends, watermark, youtube. Used by: __main__, cutter, fill, imports, instagram, levels, review, review_accounts, story. Tests that import it: test_any_audience, test_ask, test_audience, test_check, test_growth, test_levels, test_makers, test_methods, test_no_answer, test_old_data, test_pace, test_series, test_storage, test_thumbs, test_workflow.
+1374 lines. Uses: accounts, audience, captions, config, fill, growth, instagram, levels, makers, notify, platform_utils, secrets, series, sources, storage, store, trends, watermark, youtube. Used by: __main__, cutter, fill, imports, instagram, levels, review, review_accounts, story. Tests that import it: test_any_audience, test_ask, test_audience, test_check, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_methods, test_no_answer, test_old_data, test_pace, test_review_31, test_series, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/youtube.py`
 
 YouTube Shorts upload: credentials from the secret store, per-account upload, pacing helpers, dry-run. The per-account posting threads live in posting.py.
 
-477 lines. Uses: accounts, ai, audience, gameplay, languages, names, niches, secrets, sources, store, tags. Used by: __main__, connect, insights, instagram, posting, review, review_accounts, selftest. Tests that import it: test_gameplay, test_growth, test_imports, test_insights, test_judge, test_makers, test_names, test_pace, test_series, test_storage, test_tags, test_three_languages, test_thumbs, test_workflow.
+484 lines. Uses: accounts, ai, audience, gameplay, languages, names, niches, secrets, sources, store, tags. Used by: __main__, connect, insights, instagram, posting, review, review_accounts, selftest. Tests that import it: test_fix_posting, test_gameplay, test_growth, test_imports, test_insights, test_judge, test_makers, test_names, test_pace, test_series, test_storage, test_tags, test_three_languages, test_thumbs, test_workflow.
 
 ### `clipper/instagram.py`
 
@@ -1016,7 +1016,7 @@ and is masked in every error message (secrets.scrub).
 
 </details>
 
-495 lines. Uses: accounts, export, notify, posting, secrets, youtube. Used by: __main__, connect, posting, review, review_accounts, selftest, trends. Tests that import it: test_gameplay, test_imports.
+505 lines. Uses: accounts, export, notify, posting, secrets, youtube. Used by: __main__, connect, posting, review, review_accounts, selftest, trends. Tests that import it: test_fix_posting, test_gameplay, test_imports.
 
 ### `clipper/connect.py`
 
@@ -1040,19 +1040,19 @@ Standard library only. Binds to 127.0.0.1. Run with `serve(cfg, port=8765)`.
 
 </details>
 
-2092 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_gameplay, test_layout, test_look, test_setup_card, test_storage, test_thumbs, test_workflow.
+2105 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/review_accounts.py`
 
 Review-server endpoints for accounts, sign-in, keys, posting and diagnostics. Each function takes the request Handler (`h`) and returns nothing: it writes the response itself. No response here ever contains a secret.
 
-356 lines. Uses: accounts, ai, config, connect, doctor, fill, instagram, platform_utils, posting, secrets, storage, youtube. Used by: review. Tests that import it: none directly.
+359 lines. Uses: accounts, ai, config, connect, doctor, fill, instagram, platform_utils, posting, secrets, storage, youtube. Used by: review. Tests that import it: none directly.
 
 ### `clipper/panel.py`
 
 HTML / CSS / JS of the Settings panel on the review page (kept apart from review.py's server code).
 
-1447 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
+1448 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
 
 ### `clipper/setups_page.py`
 
@@ -1092,6 +1092,10 @@ No test needs a key, the internet or a real account, and none posts anything. Yo
 | `test_doctor.py` | `python -m clipper doctor`: levels, exit codes, --ci skipping, with the external programs mocked. |
 | `test_fill.py` | Past streams that start by themselves: fake YouTube, fake clock, no downloads. |
 | `test_finder.py` | The gameplay finder with a fake YouTube, a fake downloader and a fake clock. The drive is a temp folder. |
+| `test_fix_making.py` | How a clip is made: the right picture for every second, and what a restart, a full disk or a short piece must not spoil. |
+| `test_fix_posting.py` | Repairs of 31 December in posting, accounts, sign-ins, messages and the page. Each test fails on the code before. |
+| `test_fix_research.py` | Research, learning and the ladder: repairs after the last reviews (31 December). |
+| `test_fix_words.py` | The words of a clip (judge, title, tags, thumbnail, masks, past streams): repairs after the last reviews (31 December). |
 | `test_fresh_accounts.py` | A fresh install starts with no accounts; an old single-channel sign-in file still migrates. |
 | `test_game_gate.py` | A game_only pack (gta6) is never used for a stream that reports another game; other packs keep their setting. |
 | `test_gameplay.py` | Gameplay library: links, the queue job with a fake downloader, pieces for clips, the page. The drive is a temp folder. |
@@ -1114,6 +1118,7 @@ No test needs a key, the internet or a real account, and none posts anything. Yo
 | `test_old_data.py` | Settings, clips, accounts and packs written before the split layout still load. |
 | `test_pace.py` | Posting pace: the real worker, store and account registry on a fake clock with a fake uploader. |
 | `test_platform.py` | Cross-platform behaviour: Windows / macOS / Linux branches are exercised on any host by patching sys.platform. |
+| `test_review_31.py` | Findings of the last review before the launch, one test each. |
 | `test_scout.py` | Automatic streamers: a fake YouTube, fake speech and a fake clock. No network, no AI. |
 | `test_selftest.py` | The offline end to end smoke test, run exactly as a user would run it. |
 | `test_series.py` | Stories in parts: what may become one, the order of posting through crashes, and what happens when a part is lost. |

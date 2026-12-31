@@ -556,6 +556,16 @@ def winner(sides: dict) -> str:
     return ""
 
 
+def settled(store, name: str, sides: dict) -> str:
+    """The winner of the comparison `name`. It is kept: YouTube's numbers are deleted after 30 days, and then nobody could work it out again."""
+    kept = (store._run("SELECT winner FROM test_winners WHERE name=?", (name,), "one") or {"winner": ""})["winner"]
+    if min(s["n"] for s in sides.values()) < RULE_N:
+        return kept
+    if (won := winner(sides)) != kept:
+        store._run("INSERT OR REPLACE INTO test_winners(name, winner) VALUES(?,?)", (name, won))
+    return won
+
+
 # ---------------------------------------------------------------- full screen against 40/60
 def turn(cfg, store, cid: str, decision: dict, streamer: str) -> str:
     """"full" or "split" when this clip is in the test or the test has a winner, "" when not. Written down before the render: the same clip gets the same turn again."""
@@ -601,7 +611,7 @@ def layouts(store) -> dict:
     rows = store._run("SELECT t.layout, r.views, r.likes, json_extract(i.numbers,'$.averageViewPercentage') watched FROM layout_turns t JOIN results r ON r.clip_id=t.clip_id AND r.age=48 LEFT JOIN insights i ON i.video_id=r.video_id "
                       "WHERE t.state='done' AND r.views IS NOT NULL", (), "all")
     out = {name: side([r for r in rows if r["layout"] == name]) for name in ("full", "split")}
-    return {**out, "winner": winner(out)}
+    return {**out, "winner": settled(store, "layout", out)}
 
 
 # ---------------------------------------------------------------- the goal
@@ -628,16 +638,16 @@ def week(store, now: float, aud: str | None = None) -> dict:
 
 def record(store, aud: str | None = None) -> dict | None:
     """The best post so far (of this setup, or of the whole channel while the setup has none), the next goal, and the newest posts against the best one of the same age."""
-    top = next((t for a in (aud, None) if (t := store._run(f"SELECT {LATEST} views, r.video_id, MAX(r.read_wall) read_wall, c.title FROM results r JOIN clips c ON c.id=r.clip_id WHERE r.views IS NOT NULL AND {FOR} GROUP BY r.video_id, r.clip_id ORDER BY 1 DESC LIMIT 1", (a, a), "one"))), None)
+    aud, top = next(((a, t) for a in (aud, None) if (t := store._run(f"SELECT {LATEST} views, r.video_id, MAX(r.read_wall) read_wall, c.title FROM results r JOIN clips c ON c.id=r.clip_id WHERE r.views IS NOT NULL AND {FOR} GROUP BY r.video_id, r.clip_id ORDER BY 1 DESC LIMIT 1", (a, a), "one"))), (None, None))
     if not top or not top["views"]:
         return None
-    like = store._run("SELECT MAX(likes) n FROM results", (), "one")["n"]
+    like = store._run(f"SELECT MAX(r.likes) n FROM results r JOIN clips c ON c.id=r.clip_id WHERE {FOR}", (aud, aud), "one")["n"]
     new = []
     for p in reversed(_posts(store)):
         group = 1 if _json(p["features"]).get("clean") else 0         # a clip from before the repair is no measure for one from after
-        r = store._run("SELECT r.views, r.age, c.title, (SELECT MAX(x.views) FROM results x JOIN posts q ON q.remote_id=x.video_id AND q.clip_id=x.clip_id WHERE x.age=r.age "
-                       "AND COALESCE(json_extract(q.features,'$.clean'),0)=?) best FROM results r JOIN clips c ON c.id=r.clip_id "
-                       "WHERE r.video_id=? AND r.age>0 AND r.views IS NOT NULL ORDER BY r.age DESC LIMIT 1", (group, p["remote_id"]), "one")
+        r = store._run("SELECT r.views, r.age, c.title, (SELECT MAX(x.views) FROM results x JOIN posts q ON q.remote_id=x.video_id AND q.clip_id=x.clip_id JOIN clips c ON c.id=x.clip_id WHERE x.age=r.age "
+                       f"AND {FOR} AND COALESCE(json_extract(q.features,'$.clean'),0)=?) best FROM results r JOIN clips c ON c.id=r.clip_id "
+                       f"WHERE {FOR} AND r.video_id=? AND r.age>0 AND r.views IS NOT NULL ORDER BY r.age DESC LIMIT 1", (aud, aud, group, aud, aud, p["remote_id"]), "one")
         if r:
             new.append({"title": r["title"], "views": r["views"], "age": r["age"], "best": r["best"], "id": p["remote_id"]})
         if len(new) == 5:

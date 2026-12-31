@@ -554,6 +554,31 @@ def _third(text: str, people: str, langs) -> bool:
         _same(w, n) for w in _marks(text) for n in known)
 
 
+# Words that turn a sentence round or make it depend on something: a piece that leaves one out says what nobody said. By language, as they are written;
+# Tamil and Telugu put them at the end of the verb.
+_TURN = {k: re.compile(unicodedata.normalize("NFC", v)) for k, v in {
+    "en": r"not|no|never|none|nothing|nobody|nowhere|neither|nor|cannot|(?:is|are|was|were|do|does|did|has|have|had|ca|wo|would|could|should|must|need|might|ai)nt|without|hardly|barely|almost|nearly|if|unless|except|maybe|perhaps",
+    "hi": r"na+hi+n?|nahee?n?|nhin?|nai|na+|mat|bina+|bagair|agar|shaya?d|lagbhag|नहीं|नही|नहि|नई|न|ना|मत|बिना|बगैर|अगर|शायद|लगभग",
+    "pa": r"bina+n?|je|jekar|ਨਹੀਂ|ਨਹੀ|ਨਈਂ|ਨੀਂ|ਨਾ|ਨਾਂ|ਬਿਨਾਂ?|ਬਗੈਰ|ਜੇ|ਜੇਕਰ|ਸ਼ਾਇਦ|ਲਗਭਗ",
+    "es": r"no|nunca|jam[aá]s|nada|nadie|ning[uú]n\w*|sin|ni|tampoco|casi|apenas|si|quiz[aá]s?|excepto|salvo",
+    "pt": r"n[aã]o|nunca|jamais|nada|ningu[eé]m|nenhum\w*|sem|nem|tampouco|quase|se|talvez|exceto",
+    "fr": r"n|ne|pas|jamais|rien|personne|aucune?|sans|ni|plus|presque|si|peut-être|sauf",
+    "de": r"nicht|nichts|nix|nie|niemals|niemand\w*|kein\w*|ohne|weder|kaum|fast|beinahe|wenn|falls|vielleicht|außer",
+    "it": r"non|mai|niente|nulla|nessun\w*|senza|né|neanche|nemmeno|neppure|mica|quasi|se|forse|tranne",
+    "id": r"tidak|tdk|tak|gak|ga|n?gg?ak?|enggak?|kagak|bukan|belum|jangan|tanpa|hampir|kalau|kalo|jika|mungkin|kecuali",
+    "ta": r"இல்ல\S*|அல்ல\S*|\S*வேண்டாம்\S*|\S*வேணாம்\S*|\S*மாட்ட\S*|\S*ாது|\S*ாத|\S*ாதே|\S*ாதீங்க|\S*ாம|\S*ாமல்|(?!வேலை|தலை|விலை)\S*லை|ஒருவேளை|கிட்டத்தட்ட",
+    "te": r"\S*లేదు|\S*లేను|\S*లేరు|\S*లేవు|లేని|లేక\S*|\S*కుండా|\S*కాదు|\S*ద్దు|\S*కూడదు|ఒకవేళ|బహుశా|దాదాపు"}.items()}
+_TAG = re.compile("na+|न|ना|ਨਾ")          # "mast hai na": right?
+_IS = frozenset("hai hain ho hoon hun tha thi the है हैं हो हूँ था थी थे ਹੈ ਹਨ ਸੀ".split())
+
+
+def _turns(text: str, langs) -> int:
+    """How many words of _TURN are in it. Hindi counts unless the viewers have a language in which "na" and "mat" are other words."""
+    ks = {"en", *langs, *(() if langs - {"en", "hi", "pa", "ta", "te"} else ("hi",))}
+    ws = re.findall(r"[^\s.,!?;:…\"“”„«»()\[\]।'‘’]+", re.sub(r"n['’]t\b", "nt", unicodedata.normalize("NFC", text.replace("*", "").lower())))
+    return sum(any(_TURN[k].fullmatch(w) for k in ks) and not (_TAG.fullmatch(w) and (i + 1 == len(ws) or i and ws[i - 1] in _IS)) for i, w in enumerate(ws))
+
+
 def _sentences(words) -> list[list]:
     """The spoken words by sentence. The last one is what has no full stop; empty when there is nothing left."""
     out = [[]]
@@ -566,7 +591,7 @@ def _sentences(words) -> list[list]:
 
 def _spoken(text: str, everything: list, inside: list, people: str, langs) -> bool:
     """Were these words said in the clip, as one piece of one sentence, nothing left out? When there is somebody in the sentence they have to be all of it:
-    what is left away ("suna hai", "in GTA") can turn it round. Whether they mislead all the same is for the second look (second.py)."""
+    what is left away ("suna hai", "in GTA") can turn it round. With nobody in it a piece is enough, but not one without the "not" or "if". Whether they mislead all the same is for the second look (second.py)."""
     fill, add, free, names_ = (set(_keys(x)) for x in (_FILL, _ADD, _FREE, people))
     plain = lambda t: [w for w in _marks(_joined(t)) if w[0] not in fill]                                                       # noqa: E731
     same = lambda a, b: len(a) == len(b) > 0 and all(map(_same, a, b))                                                        # noqa: E731
@@ -579,7 +604,7 @@ def _spoken(text: str, everything: list, inside: list, people: str, langs) -> bo
         if t.endswith("?") and "?" not in text:
             continue
         if not person and not _third(t, people, langs):
-            if any(same(want, got[i:i + len(want)]) for want in (full, [w for w in full if w[0] not in add]) for i in range(len(got))):
+            if _turns(t, langs) <= _turns(text, langs) and any(same(want, got[i:i + len(want)]) for want in (full, [w for w in full if w[0] not in add]) for i in range(len(got))):
                 return True
         elif n + 1 < len(sents) and all(w in inside for w in s) and not (n == 0 and everything is not inside and s[0][1] < 0.3):          # with a full stop, and the window does not begin in the middle of it
             first, _, rest = t.partition(", ")
@@ -604,6 +629,25 @@ def words(raw, title: str, ctx: dict, known: dict) -> list:
     return [[t, bool(langs & _DROPS) or _third(t, people, langs) or bool(set(_keys(t)) & set(_keys(_WE)))] for t in good]
 
 
+def unsaid(decision: dict, words) -> dict:
+    """{number: "yes"} for the proposals nobody says any more in `words`, what is left of a clip that was made shorter: they would mislead."""
+    skip, free = set(_keys(f"{_FILL} {_ADD}")), set(_keys(_FREE))
+    plain = lambda t: [w for w in _marks(_joined(t)) if w[0] not in skip]                       # noqa: E731
+    got, out = plain(" ".join(w[0] for w in words)), {}
+    for n, (t, _person) in enumerate(decision.get("thumb_words") or [], 1):
+        want = plain(t)
+        if not set(_keys(t)) <= free and not any(all(map(_same, want, got[i:i + len(want)])) for i in range(len(got) - len(want) + 1)):
+            out[str(n)] = "yes"
+    return out
+
+
+def lost(text: str, words, end: float, always: str = "") -> bool:
+    """Is there a word in `text` that was only said from `end` on, in the part a clip loses? Small words and those of `always` do not count."""
+    free = set(_keys(" ".join([_FREE, _FILL, always, *hinglish._HINDI, *hinglish._MAYBE, *(w for v in languages.LANGS.values() for w in v.words)])))
+    left, cut = (_marks(_joined(" ".join(w[0] for w in words if (w[1] >= end) == late))) for late in (False, True))
+    return any(w[0] not in free and any(_same(w, x) for x in cut) and not any(_same(w, x) for x in left) for w in _marks(_joined(text)))
+
+
 def chosen(decision: dict) -> str:
     """The first words the second look found harmless. Where it said nothing: the first that are about nobody. "" = the picture has no words."""
     said = (decision.get("second") or {}).get("misled") or {}
@@ -616,7 +660,7 @@ def _checked(raw, ctx: dict, known: dict, people: str, langs) -> str:
     t = raw if isinstance(raw, str) else ""
     t = names.fix_text(ai._true_quotes(t, ctx), [s["name"] for s in ctx.get("subjects") or [] if s["sure"]], known)
     t = re.sub(r"[#@\uff20_<>|\[\]{}\"\u201c\u201d]", " ", ai.EMOJI_RX.sub(" ", t))
-    t = " ".join(strip_profanity(" ".join(t.split())).split()).rstrip(".,;:-")
+    t = " ".join(strip_profanity(" ".join(t.split()), ai._near(ctx)).split()).rstrip(".,;:-")
     if t.count("*") != 2 or not re.search(r"\*\s*[^*\s][^*]*\*", t):
         t = t.replace("*", "")
     t = re.sub(r"\*\s*([^*]+?)\s*\*", r"*\1*", t)

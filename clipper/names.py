@@ -196,7 +196,7 @@ def subjects(raw, ctx: dict, names: dict) -> list[dict]:
     sure = the full name is in the stream title, or on the list, in this clip and really written or said there (or nearly,
     see _nearly_said). An everyday word ("speed", or "samay" for time) proves nothing.
     Names from the stream title the AI left out are added as stream theme."""
-    said, title, out = _said(ctx), _title_text(ctx), []
+    said, title, themes, out = _said(ctx), _title_text(ctx), in_stream_title(ctx, names), []
     me = maybe_streamer(ctx, names)
     mine = phrase_rx([str(ctx.get("display_name") or "").strip("@ "), *(x for n in me for x in [n, *names[n]["spellings"], *names[n]["short"]])])
     for r in raw if isinstance(raw, list) else []:
@@ -214,9 +214,10 @@ def subjects(raw, ctx: dict, names: dict) -> list[dict]:
         in_clip = r.get("in_clip") is True and rel != "stream theme"
         e = names.get(n) or {"spellings": [given], "heard": [], "short": [], "kind": raw_kind if raw_kind in NAME_KINDS else "creator"}
         rx = phrase_rx(e["spellings"] + e["heard"])
+        written = phrase_rx(e["spellings"]) if e.get("clues") and n not in themes and not _kind_fits(raw_kind, e) else rx         # "Big Boss fight": the AI has to see the show in it, not a game
         out.append({"name": n or given, "kind": e["kind"], "relation": rel, "in_clip": in_clip, **({} if in_clip else {"absent": True}),      # the AI says so
-                    "sure": bool(rx.search(title) or (n and in_clip and (rx.search(said) or _nearly_said(n, e, title, said))))})
-    for n in in_stream_title(ctx, names):
+                    "sure": bool(written.search(title) or (n and in_clip and (rx.search(said) or _nearly_said(n, e, title, said))))})
+    for n in themes:
         if all(s["name"] != n for s in out):
             out.append({"name": n, "kind": names[n]["kind"], "relation": "stream theme", "in_clip": False, "sure": True})
     return out[:6]

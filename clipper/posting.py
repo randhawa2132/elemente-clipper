@@ -179,9 +179,12 @@ def tell_hot(cfg, acct: dict, store, now: float) -> None:
     new = [h for h in hot_held(cfg, acct, store, now) if h["id"] not in told]
     if new:
         for h in new:
+            if not notify.phone_room(cfg, notify.HOT):      # asked when there is a place again
+                break
+            told.append(h["id"])
             notify.send(cfg, "run", f"{h['name']} clip waits for your check", h["why"][:1].upper() + h["why"][1:] + ". It is fresh, so look soon: the start page shows it.", phone=True, once=notify.HOT + h["id"],
                         click=f"/?clip={h['id']}")
-        accounts.set_runtime(cfg, acct["id"], told_hot=[*told, *(h["id"] for h in new)][-100:])
+        accounts.set_runtime(cfg, acct["id"], told_hot=told[-100:])
 
 
 TOLD_S = 30 * 60            # a place within half an hour needs no question
@@ -228,7 +231,7 @@ def tell_no_place(cfg, acct: dict, store, now: float) -> None:
     n = store.posts_since(acct["id"], now - DAY, True)
     full = f"{n} went out by themselves in the last 24 hours."
     big = [(c, t) for c, t in new if strong(c) and now - (c.get("created_wall") or 0) < DAY]
-    if big and now - float(rt.get("asked_big") or 0) >= BIG_S:
+    if big and now - float(rt.get("asked_big") or 0) >= BIG_S and notify.phone_room(cfg, notify.BIG):
         c, t = big[0]
         if len(big) == 1:
             title, text = f"{c.get('display_name') or 'A streamer'}: post this one too?", f"{_in_words(c)}. {full} " + (f"If you do nothing, it may go out at {notify.clock(cfg, t)}." if t else "It waits in Up next.")
@@ -275,7 +278,7 @@ def too_late(cfg, asked: float) -> bool:
 
 
 def take_back(cfg, store) -> None:
-    """Posts by hand from before the stop stay in the list, also those that YouTube's daily limit put back into the queue later."""
+    """Posts by hand from before the stop stay in the list, also those that come back unsent later, even after the user started again."""
     with contextlib.suppress(OSError):
         store.take_back(_stopped_at(cfg), TAKEN_BACK)
 
@@ -423,7 +426,7 @@ def eligible(cfg, acct: dict, clip: dict, store, now: float | None = None, posts
 def wanted(clip: dict, account_id: str) -> bool:
     """An import with "Post when ready" for this account, or the next part of a story whose part 1 the user posted: it goes out by itself
     also when the account is on Manual."""
-    return clip.get("auto_post") == account_id and (clip.get("origin") == "tiktok" or series.of(clip) is not None)
+    return account_id in str(clip.get("auto_post") or "").split() and (clip.get("origin") == "tiktok" or series.of(clip) is not None)
 
 
 def strong(clip: dict) -> bool:
@@ -443,7 +446,8 @@ def early(acct: dict, store, now: float):
 
 def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, float, str]]:
     """All waiting clips, best first (newest first between equals), each with why it cannot go out by itself on this
-    account now. "" = it can. Hot clips come before all others, and 1 post in 5 is of the streamer with the fewest (growth.py)."""
+    account now. "" = it can. Hot clips come before all others, then one clip a day of a big creator's video (makers.py), and 1 post in 5 is of
+    the streamer with the fewest (growth.py)."""
     now = now or time.time()
     clips = store.list("pending")
     posts = store.posts_for_clips([c["id"] for c in clips])
@@ -451,7 +455,7 @@ def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, 
     most = int((acct.get("limits") or {}).get("per_streamer_daily", 5))
     aud = audience.of(acct)
     follow, score = growth.follows(store, now, aud), growth.new_choice(cfg, store, now, aud)
-    careful = bool(score) and growth.fewer(cfg, store, now, aud)
+    careful = bool(score) and store.posts_since(acct["id"], now - 3 * 3600) > 0 and growth.fewer(cfg, store, now, aud)
     new = growth.explores(store, acct["id"])      # the 1 in 5: the streamer with the fewest posts in 30 days
     test = getattr(cfg.youtube, "new_choice", False)          # rules the exam did not support (BRIEF 46e)
     month = store.posts_by_stream_since(acct["id"], now - 30 * DAY) if new else {}
@@ -472,7 +476,7 @@ def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, 
             pass                                 # promised to the viewers: only its gap and the account's gap hold it
         elif ok and (kept and free < 1 or 1 < size <= cap and free < size):
             why = "there is no room left today for all parts of this story" if size > 1 else "the last posts of the day are kept for the next part of a story"
-        elif ok and per.get(key, 0) >= (limit := share if follow.get(key, {}).get("run") else min(most + FOLLOW_MORE, share) if key in follow else most if growth.hot(c, c.get("created_wall") or now, follow) else min(most, USUAL_A_DAY)):       # hot when it was made: a big moment that had to wait stays one
+        elif ok and c.get("origin") != "tiktok" and per.get(key, 0) >= (limit := share if follow.get(key, {}).get("run") else min(most + FOLLOW_MORE, share) if key in follow else most if growth.hot(c, c.get("created_wall") or now, follow) else min(most, USUAL_A_DAY)):       # hot when it was made: a big moment that had to wait stays one
             why = f"{FULL_STREAMER} {limit} posts in 24 hours"
         elif ok and down and c.get("origin") != "tiktok" and (c.get("created_wall") or 0) > float(down) - 1800 and not ai.get("heard") and not growth.hot(c, now, follow):
             why = "it was made while captions did not work, so it waits until they do"
@@ -515,7 +519,9 @@ def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, 
         return (1, -(c.get("created_wall") or 0)) if newest and streamer_key(c) in run else (2, 0)
     # between equals first the one that opens with a face or movement, then the clip that drew these hours, so that a good hour can be told
     # from a good streamer; then the newest
-    out.sort(key=lambda t: (bool(_ai(t[0]).get("maker")), t[0]["id"] not in due or bool(t[2]), t[0]["id"] not in top, t[0]["id"] not in look, turn(t[0]), t[0]["id"] in last, t[0]["id"] not in ahead, -t[1], not growth.opens_well(_ai(t[0])), growth.drawn(t[0]["id"]) != growth.block(now), -(t[0].get("created_wall") or 0)))
+    big = {c["id"] for c, _p, _why in out if _ai(c).get("maker")}
+    lead = max(((p, c["id"]) for c, p, why in out if c["id"] in big and not why), default=(0, ""))[1] if big and makers.turn(store, acct["id"], now) else ""
+    out.sort(key=lambda t: (t[0]["id"] in big and t[0]["id"] != lead, t[0]["id"] not in due or bool(t[2]), t[0]["id"] not in top, t[0]["id"] not in look, t[0]["id"] != lead, turn(t[0]), t[0]["id"] in last, t[0]["id"] not in ahead, -t[1], not growth.opens_well(_ai(t[0])), growth.drawn(t[0]["id"]) != growth.block(now), -(t[0].get("created_wall") or 0)))
     return out
 
 
@@ -690,11 +696,12 @@ def _post_one(cfg, store, acct: dict, clip: dict, manual: bool = False, progress
     if plat == "instagram":
         store.mirror_ig_posting(cid)
     name = acct.get("name") or aid
+    taken = lambda: manual and bool((store.get_post(cid, aid) or {}).get("error"))      # noqa: E731  (a claim has no error until take_back writes one)
     try:
         with account_lock(aid):
             if broken:
                 raise broken
-            remote_id, url = _send(cfg, acct, series.described(store, clip, acct), progress, still)
+            remote_id, url = _send(cfg, acct, series.described(store, clip, acct), progress, lambda: (not still or still()) and not taken())
     except (youtube.QuotaExceeded, instagram.IGRateLimit) as e:
         store.release_post(cid, aid, requeue=manual, note=secrets.scrub(e)[:300])
         if plat == "instagram":
@@ -710,7 +717,7 @@ def _post_one(cfg, store, acct: dict, clip: dict, manual: bool = False, progress
         if plat == "instagram":
             instagram.PROGRESS.pop(cid, None)
         waits = isinstance(e, (*WAITS, Withdrawn))
-        if manual and waits and too_late(cfg, asked or (claimed if isinstance(claimed, float) else time.time())):
+        if manual and waits and (taken() or too_late(cfg, asked or (claimed if isinstance(claimed, float) else time.time()))):
             store.mark_post_failed(cid, aid, TAKEN_BACK)
             raise Withdrawn(TAKEN_BACK) from None
         if isinstance(e, youtube.NotReached):
@@ -849,9 +856,9 @@ def _needs_you(cfg, acct: dict, msg: str, kind: str = "sign-in"):
     told, now = accounts.runtime(cfg, acct["id"]).get("told") or {}, time.time()
     if abs(now - told.get(kind, 0)) < DAY:
         return
-    accounts.set_runtime(cfg, acct["id"], told={**told, kind: now})
     notify.send(cfg, "ig_login" if acct["platform"] == "instagram" else "login",
                 f"Elemente Clipper: {acct.get('name') or acct['id']} needs attention", msg[:200])
+    accounts.set_runtime(cfg, acct["id"], told={**told, kind: now})      # last: a kill in between must not cost the message (the phone takes it once a day)
 
 
 def silent_since(cfg, acct: dict, store, now: float) -> float | None:
@@ -1111,7 +1118,8 @@ class AccountWorker(threading.Thread):
         acct = self._acct()
         if not acct or not acct.get("enabled", True):
             return
-        now = now or time.time()
+        start = time.time()
+        now = now or start
         take_back(cfg, store)
         self.began = self.began or now
         if now - self.looked >= 1800 and self.effective_mode(acct) == "auto":
@@ -1172,6 +1180,7 @@ class AccountWorker(threading.Thread):
             self._publish_state()
             return
         acct = self._acct() or acct
+        now += time.time() - start              # the steps before can take minutes, and free_stuck frees a claim that looks old
         # 2. auto: gap, quiet hours, daily cap, then the best clip, if possible of another streamer than the last post
         at, _held = next_slot(acct, store, now, hot=True)
         if now >= max(at, self.not_before):
@@ -1181,7 +1190,8 @@ class AccountWorker(threading.Thread):
             run = {k for k, v in follow.items() if v.get("run")} if part and growth.explores(store, acct["id"]) else set()       # then it is the turn of the others
             spare = early(acct, store, now)
             ready = [r for r in rank(cfg, acct, store, now) if (auto or wanted(r[0], acct["id"])) and (not first or spare(r[0]) and (growth.urgent(r[0], now, follow) or run and streamer_key(r[0]) not in run) or part and series.promised(store, r[0], acct["id"]))]
-            ready = [r for r in ready if not _ai(r[0]).get("maker")] or ready          # videos of big creators only take the places that nothing else wants
+            big = [c["id"] for c, _p in ready if _ai(c).get("maker")]          # one a day has its turn (queue), the others only take the places that nothing else wants
+            ready = [r for r in ready if r[0]["id"] not in big[makers.turn(store, acct["id"], now):]] or ready
             if first and not ready:
                 self._publish_state()
                 return
@@ -1215,7 +1225,6 @@ class PostingEngine:
 
     def start(self):
         try:
-            accounts.migrate_if_needed(self.cfg, self.store)
             free_stuck(self.cfg, self.store)
             self.sync()
         except Exception:  # noqa: BLE001  (the loop below tries again)
@@ -1225,6 +1234,7 @@ class PostingEngine:
         threading.Thread(target=self._maintenance, daemon=True, name="posting-maintenance").start()
 
     def sync(self):
+        accounts.migrate_if_needed(self.cfg, self.store)
         st = accounts.stamp(self.cfg)
         if st == self._stamp and self.workers:
             return
@@ -1351,7 +1361,7 @@ def summary(cfg, store, acct: dict, now: float | None = None, watcher_running: b
     rows = queue(cfg, acct, store, now)
     pc = pace(cfg, acct, store, now, watcher_running, rows)
     out = accounts.public(cfg, acct)
-    out.update(state=accounts.state(cfg, acct, now), error=rt.get("error") or "", today=pc["posted"], cap=pc["cap"], pace=pc,
+    out.update(state=accounts.state(cfg, acct, now), error=rt.get("error") or "", refused=bool(rt.get("error") and rt.get("refused")), today=pc["posted"], cap=pc["cap"], pace=pc,
                ceiling=accounts.CEILING.get(acct["platform"], 100),
                paused_reason=(rt.get("paused_reason") or "") if float(rt.get("paused_until") or 0) > now else "",
                warnings=accounts.warnings_for(acct), watcher_running=bool(watcher_running),

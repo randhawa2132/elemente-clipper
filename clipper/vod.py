@@ -391,6 +391,7 @@ class JobCtl:
         self._last_chk = 0.0
         self._last_write = 0.0
         self._last_status = None
+        self.has_video = False
         self.lock = threading.Lock()
 
     def check(self):
@@ -1329,6 +1330,7 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
     # --- download ----------------------------------------------------------------------------------
     t0 = time.time()
     dl = download(cfg, ctl, meta, start, end, workdir, dl_progress)
+    ctl.has_video = True
     vod_path: Path = dl["file"]
     dl_start, dl_dur = float(dl["dl_start"]), float(dl["dl_dur"])
     dl_end = dl_start + dl_dur
@@ -1433,6 +1435,7 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
         ctx["timeline"] = build_rows(a, b, dl_start, buckets, zs, zt)
         ctx["chat"] = message.replay(msgs, dl_start + a, dl_start + b)
         ctx["vod"] = {"job": job["id"], "offset": round(off, 1), "source_url": meta["url"], "uploaded": bool(meta.get("uploaded")), "maker": bool(maker)}
+        ctx["extra_cols"] = {"origin": "vod", "vod_job": job["id"]}          # in the first write: killed after it, it would look like a live clip
         if maker:
             credit = makers.credit(cfg, meta)
             ctx.update(story_check=lambda _decision: ctl.check(), note={"maker": {**maker, "credit": credit}}, credit=credit, face=[0.5, 0.5, 0.0, 0.0])         # the scenes change: the middle, no webcam
@@ -1550,11 +1553,18 @@ def run_job(cfg, store, job_id: str, stop: threading.Event | None = None, on_sto
         else:
             ctl.set(force=True, status="failed", stage="Failed", error="Claude did not answer for a day.", finished=time.time())
     except Exception as e:  # noqa: BLE001
-        plain = getattr(e, "plain", False)          # already in the user's words
-        log.warning("%s: failed: %s", job_id, e, exc_info=not plain)
-        with contextlib.suppress(Exception):
-            ctl.set(force=True, status="failed", stage="Failed", error=(str(e) if plain else f"{type(e).__name__}: {e}")[:500],
-                    finished=time.time())
+        n = int(job.get("misses") or 0)
+        # nobody is there to start it again, and it used a place of the day. ValueError = this video can never be used
+        if (job.get("auto") or job.get("maker")) and not ctl.has_video and (type(e) is not ValueError or "not a bot" in str(e)) and n < 3:
+            log.warning("%s: the video did not come (try %d): %s", job_id, n + 1, str(e)[:300])
+            ctl.set(force=True, status="queued", stage="YouTube does not give the video. Clipper tries again by itself.", progress=0.0, owner_pid=None,
+                    misses=n + 1, not_before=time.time() + 1800.0 * 2 ** n)
+        else:
+            plain = getattr(e, "plain", False)          # already in the user's words
+            log.warning("%s: failed: %s", job_id, e, exc_info=not plain)
+            with contextlib.suppress(Exception):
+                ctl.set(force=True, status="failed", stage="Failed", error=(str(e) if plain else f"{type(e).__name__}: {e}")[:500],
+                        finished=time.time())
     finally:
         keep = bool(_opt(cfg, "keep_video", False))
         for name in ("cal.ts", "full.ts") + (() if keep else ("vod.ts",)):

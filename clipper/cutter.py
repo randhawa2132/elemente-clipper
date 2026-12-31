@@ -1,6 +1,7 @@
 """Cut worker: spike -> analysis window -> whisper once -> AI (or heuristic) picks the range -> vertical render."""
 from __future__ import annotations
 
+import errno
 import logging
 import math
 import os
@@ -27,6 +28,7 @@ from . import names
 from . import niches
 from . import brain as brainmod
 from . import config as C
+from .clean import near
 from .config import find_bin
 from . import platform_utils as pu
 from .store import ClipKept
@@ -194,16 +196,16 @@ def damaged(f) -> str:
     return r.stderr.strip()[-200:] or (f"code {r.returncode}" if r.returncode else "")
 
 
-def render(src: Path, ss: float, dur: float, out_mp4: Path, thumb: Path, work: Path, cfg, words, *, face=None,
+def render(src: Path, ss: float, dur: float, out_mp4: Path, thumb: Path, work: Path, cfg, words, *, face=None, lang: str = "",
            top: float | None = None, pieces=(), crops=(), starts=(), tag: Path | None = None, again: bool = False, note: dict | None = None) -> dict:
     """Render [ss, ss+dur] of src. `words` are [(text, start, end)] in clip time, `pieces` local gameplay files of
     PIECE_SECONDS each, `crops` the part of each that is shown (see build_filter), `starts` the second each begins at, `tag` a small picture
-    with the creator's name, `note` the Super Chat card (message.plan). again = the first result was not good (check.py): a longer run-up, and not on the graphics card. Gameplay never fails a clip: when that render breaks, the stream is rendered alone at full height.
+    with the creator's name, `note` the Super Chat card (message.plan). again = the first result was not good (check.py): a longer run-up, and not on the graphics card. lang = what is spoken: its strong words are masked besides those of the viewers' languages. Gameplay never fails a clip: when that render breaks, the stream is rendered alone at full height.
     Returns {"layout": "split" | "crop", "top", "cap_y", "captions", "note", "card": the Super Chat card that was laid in, or None}."""
     log = logging.getLogger("clipper.cutter")
     ff = FFMPEG()
     work.mkdir(parents=True, exist_ok=True)
-    capl = caps.captions_from_words(words, work, cfg.captions, *([note["cap_w"]] if note else [])) if cfg.captions.enabled else []
+    capl = caps.captions_from_words(words, work, cfg.captions, *([note["cap_w"]] if note else []), langs=near(lang, *audience.current(cfg)["hears"])) if cfg.captions.enabled else []
     info = probe(src)
     has_audio = has_sound(info, src, ss + dur)
 
@@ -428,6 +430,10 @@ def _slow_for_all(cfg, cid: str) -> bool:
     return sum(now - t < 3 * 3600 for t in list(d.values())) >= 3
 
 
+def _disk_full(e: BaseException) -> bool:
+    return getattr(e, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or bool(re.search("No space left|disk is full|Disk quota exceeded", str(e), re.I))
+
+
 def _stopping(e: BaseException) -> bool:
     """Was Claude ended by our own shutdown?"""
     return bool(re.search(r"exited (143|-15|130|-2)\b", str(e)))
@@ -575,11 +581,13 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
             ta = time.time()
             try:
                 raw_ai = aimod.run_claude(cfg, prompt, image=sheet)
-            except ValueError as je:  # reply was not valid JSON (e.g. an unescaped quote): ask once more
+                judged = aimod.validate(raw_ai, ctx, cfg)
+            except ValueError as je:  # not valid JSON (e.g. an unescaped quote), or no score or title: ask once more
                 log.info("AI reply was not valid JSON, retrying once (%s)", str(je)[:80])
                 raw_ai = aimod.run_claude(cfg, prompt + "\n\nIMPORTANT: reply with valid JSON only; escape any double "
                                           "quotes inside strings as \\\" .", image=sheet)
-            decision = aimod.check_title(cfg, ctx, aimod.validate(raw_ai, ctx, cfg))
+                judged = aimod.validate(raw_ai, ctx, cfg)
+            decision = aimod.check_title(cfg, ctx, judged)
             decision["source"] = "ai"
             notify.ai_ok(cfg)
             _slow.pop(str(cfg.data_dir), None)
@@ -695,16 +703,22 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
             log.info("second look: %s%s", seen or "no usable answer", "" if at is None else f"; end moved from {end:.2f} to {at:.2f}")
             if at is not None:
                 seen["cut"] = round(end - at, 2)
+                seen["misled"] = {**(seen.get("misled") or {}), **thumbs.unsaid(decision, [w for w in words if w[2] > start and w[1] < at])}
+                aimod.recut(cfg, ctx, decision, at)          # while decision["end"] is the old one
+                extra["tags_json"] = json.dumps(decision["tags"])
                 decision["end"], end, dur = at, at, at - start
                 extra["duration"] = round(dur, 2)
             decision["second"] = seen
             if maker and (bad := (seen.get("payoff") == "unsure") + (seen.get("clear") in ("partly", "no"))):
                 decision["score"] = extra["score"] = round(max(0.0, decision["score"] - bad), 1)       # each doubt of the second judge is a point less
                 decision["reason"] += f" Second look: {seen.get('note') or 'not clear to a new viewer'}"
+                extra["reason"] = decision["reason"]
         except Exception as e:  # noqa: BLE001
             if _stopping(e):
                 raise ShutdownInterrupt(str(e)) from e
             log.warning("no second look, the clip goes on: %s", e)
+    decision["senses"] = brainmod.senses_for_clip(ctx, start, end)          # its seconds count from the start, which may have moved
+    extra["senses"] = json.dumps(decision["senses"], ensure_ascii=False) if decision["senses"] else None
     write_down()                            # with the final start and end: trends.py learns from it
     if not face and ctx.get("whole"):
         face = [0.5, 0.4, 0.0, 0.0]         # people in portrait videos are a bit above the middle
@@ -732,7 +746,7 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
         said = caps.sure_words(_clip_words(words, start, end), _clip_words(heard.get("unsure") or [], start, end))
         for again in (False, True):
             r = render(Path(src), a_off + start, dur, cdir / "clip.mp4", cdir / "thumb.jpg", work, cfg,
-                       said, face=face, pieces=[p["file"] for p in pieces],
+                       said, face=face, lang=said_in, pieces=[p["file"] for p in pieces],
                        crops=[p["at"] for p in pieces], starts=[p["from"] for p in pieces], top=ctx.get("top"), tag=ctx.get("tag"), again=again, note=note if note.get("png") else None)
             seen = check.clip(cdir / "clip.mp4", src, a_off + start, dur, face=face, top=r["top"], bands=[*check.bands(r["cap_y"], round(H * r["top"])),
                                                                                                                              *([(n["y"] / n["top_h"], (n["y"] + n["h"]) / n["top_h"])] if (n := r["card"]) else [])])
@@ -745,7 +759,10 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
         gameplay.give_back(store, pieces)
         raise
     decision["check"] = {**seen, "why": seen["why"] and f"{seen['why']}. Clipper made it twice and the fault is still there, so it is not posted"}
-    check.strip(cdir / "clip.mp4", check.kept(cfg, cid))
+    try:
+        check.strip(cdir / "clip.mp4", check.kept(cfg, cid))
+    except Exception as e:  # noqa: BLE001  (only for looking back later: the clip is finished)
+        log.warning("no pictures of the opening were kept: %s", e)
     if compared and (t := next((t for t in trials.values() if t["on"]), None)):
         decision["trial"] = {k: t[k] for k in ("id", "arm")}
     decision.update(face=face, layout=r["layout"], top=r["top"], cap_y=r["cap_y"], captions=r["captions"], words=len(said),
@@ -833,7 +850,7 @@ class Cutter(threading.Thread):
             if self.store.get(cid):          # it got as far as being stored: keep that record
                 return
             shutil.rmtree(self.cfg.clips_dir / cid, ignore_errors=True)       # first: on a full disk this makes the room for the record
-            if re.search("No space left|disk is full", err):        # in front, the text of ffmpeg is long
+            if _disk_full(RuntimeError(err)):        # in front, the text of ffmpeg is long
                 err = f"No space left on device. {err}"
             self.store.add_clip(cid, spike["channel"], "", "", f"Cut failed: {spike['channel']}", "", spike,
                                 status="failed", created_wall=spike.get("wall_ts"), error=err[:500],
@@ -852,7 +869,9 @@ class Cutter(threading.Thread):
             for d in self.cfg.clips_dir.iterdir():
                 if not d.is_dir() or not ((d / "concat.ts").exists() or (d / "concat.txt").exists()):
                     continue
-                if self.store.get(d.name):
+                if self.store.get(d.name):              # stored just before the kill: only its working files are left
+                    for f in ("concat.ts", "concat.txt", "moment.json"):
+                        (d / f).unlink(missing_ok=True)
                     continue
                 if (d / "moment.json").exists() and (d / "concat.ts").exists():
                     self._park(d.name, (d / "moment.json").read_text(encoding="utf-8"), d / "concat.ts")
@@ -913,6 +932,9 @@ class Cutter(threading.Thread):
                 why = f"the AI gave no usable answer 3 times: {e}"
             except Exception as e:  # noqa: BLE001  (this one is lost, the next one is not)
                 if self.stop_evt.is_set():          # ffmpeg was ended by the stop: made at the next start
+                    return
+                if _disk_full(e):                   # says nothing about this moment, and the next one would fail as well
+                    self.log.warning("the disk is full: the moments that wait for the AI are kept")
                     return
                 self.log.exception("%s could not be made after the wait", cid)
                 spike, why = {"channel": cid.rsplit("-", 2)[0]}, f"{type(e).__name__}: {e}"
@@ -1008,7 +1030,7 @@ class Cutter(threading.Thread):
         cdir = self.cfg.clips_dir / cid
         cdir.mkdir(parents=True, exist_ok=True)
         lst = cdir / "concat.txt"
-        lst.write_text("".join(f"file '{Path(p).as_posix()}'\n" for p, _, _ in segs), encoding="utf-8")
+        lst.write_text("".join("file '" + Path(p).as_posix().replace("'", r"'\''") + "'\n" for p, _, _ in segs), encoding="utf-8")
         cat = cdir / "concat.ts"
         r = subprocess.run(pu.ffmpeg_cmd([FFMPEG(), "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
                             "-i", str(lst), "-c", "copy", str(cat)]), capture_output=True, text=True, encoding="utf-8", errors="replace",
