@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from clipper import ai, brain, check, cutter, finder, gameplay, imports, notify, platform_utils as pu, review, second, stock, story, thumbs, vod
+from clipper import ai, brain, check, cutter, finder, gameplay, imports, notify, platform_utils as pu, review, scout, second, stock, story, thumbs, vod
 from clipper.store import Store
 from test_transcripts import ctx, eleven, reply      # noqa: F401  (eleven is a fixture)
 
@@ -133,6 +133,10 @@ def test_a_stream_that_has_just_ended_is_tried_again_until_youtube_has_it(cfg, p
             jobs[j]["not_before"] = 0
     ended[0] = 2 * 86400.0
     assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "failed"
+    ended[0], (j, _ids) = 600.0, past([])
+    monkeypatch.setattr(vod, "find_bin", lambda name: None)
+    monkeypatch.setattr(vod, "download", lambda *a: vod._streamlink_bin())
+    assert vod._claim_next(cfg) == j and "streamlink not found" in vod.run_job(cfg, store, j)["error"], "a program that is missing does not come by waiting"
 
 
 def test_the_other_moments_of_a_past_stream_are_made(cfg, past, monkeypatch):
@@ -562,3 +566,14 @@ def test_a_word_that_is_mostly_outside_the_cut_is_no_caption(cfg, tmp_path, monk
     monkeypatch.setattr(second, "prompt", lambda title, said, *a: said)
     second.look(cfg, tmp_path / "x.mp4", 0.0, {"title": "t", "start": 1.0, "end": 6.0}, words, tmp_path, "")
     assert asked[1] == cutter._clip_words(words, 1.0, 6.0) and asked[1][-1][2] == 5.0, "no word ends after the last picture"
+
+
+@pytest.mark.parametrize("live", [set(), {"youtube-a"}])
+def test_a_past_stream_leaves_a_place_for_the_clips_of_who_is_live(cfg, monkeypatch, live):
+    """31 December: the scan of a past stream held both ffmpeg places, and a live clip took 7 minutes instead of 1."""
+    seen = []
+    monkeypatch.setattr(scout, "_status", lambda c: (True, live, False))
+    monkeypatch.setattr(brain, "available", lambda c: True)
+    monkeypatch.setattr(brain.S, "analyse", lambda *a, **k: seen.append(k.get("workers")) or {"signals": {}, "timing": {}})
+    brain.scan_video(cfg, "x.ts", 1200.0, "full", None)
+    assert seen == [1 if live else None] * 2

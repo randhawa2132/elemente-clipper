@@ -57,11 +57,12 @@ const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 const N=n=>n==null?"no number yet":Number(n).toLocaleString("en-US"),many=(n,w)=>N(n)+" "+w+(n===1?"":"s");
 const link=(id,t)=>{const a=mk("a","",t||"Untitled");a.href="https://www.youtube.com/shorts/"+encodeURIComponent(id);a.target="_blank";a.rel="noopener noreferrer";return a};
 const box=(h,...kids)=>{const s=mk("div","sub");s.append(mk("h3","",h),...kids.filter(Boolean));return s};
+const span=h=>h<72?many(h,"hour"):many(Math.round(h/24),"day");
 const line=(a,b)=>{const r=mk("div","gr-l"),l=mk("span");l.append(a);r.append(l,mk("small","",b));return r};
 const list=rows=>{const d=mk("div");d.append(...rows);return d};
 function goal(r){if(!r)return box("Your goal",mk("div","help","No views have been read yet. The first numbers come 3 hours after a post."));
- const w=mk("div");w.append(mk("div","gr-big",N(r.goal)+" views"));const p=mk("div","help","20% more than your best clip so far, ");p.append(link(r.id,r.title)," with "+N(r.views)+" views."+(r.likes?" For likes: "+N(r.likes_goal)+", the best so far is "+N(r.likes)+".":"")+" Read "+new Date(r.at*1000).toLocaleString()+". When a clip gets more, the goal moves up with it.");w.append(p);
- return box("Your goal",w,r.new.length&&mk("div","help","Your newest clips, each next to the best clip at the same age:"),r.new.length&&list(r.new.map(x=>line(link(x.id,x.title),many(x.views,"view")+" after "+(x.age<72?x.age+" hours":x.age/24+" days")+(x.best==null?"":", best "+N(x.best))))))}
+ const w=mk("div");w.append(mk("div","gr-big",N(r.goal)+" views"));const p=mk("div","help","20% more than your best clip so far, ");p.append(link(r.id,r.title)," with "+N(r.views)+" views."+(r.likes?" For likes: "+N(r.likes_goal)+", the best so far is "+N(r.likes)+".":"")+" Read "+new Date(r.at*1000).toLocaleString()+". Clipper reads new clips again every hour, and when one gets more, the goal moves up with it. YouTube Studio is often ahead of this number.");w.append(p);
+ return box("Your goal",w,r.new.length&&mk("div","help","Your newest clips:"),r.new.length&&list(r.new.map(x=>line(link(x.id,x.title),many(x.now,"view")+" after "+span(x.hours)+(x.best==null?"":`. At ${span(x.age)}: ${N(x.views)}, best clip ${N(x.best)}`)))))}
 function usual(s){if(!s||s.usual==null)return null;const g=s.groups.filter(x=>x.x>=1.2).slice(0,6);
  return box("Your usual now",mk("div","",`A clip typically has ${N(s.usual)} views, from ${many(s.n,"clip")} of the last 30 days that are at least a day old.`+(s.old?" They are from before 30 December 2026, until 15 newer clips are a day old.":"")),
   g.length&&mk("div","help","Above your usual:"),g.length&&list(g.map(x=>line(x.value+(x.kind==="streamer"?"":" ("+x.kind+")"),`typical ${N(x.views)} views, x${x.x}, ${many(x.n,"clip")}`))),mk("div","help","Clipper gives these numbers to the plan for new clips. Few clips are a hint, not a proof."))}

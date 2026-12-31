@@ -77,7 +77,7 @@ def test_posts_between_two_ages_are_read_once_at_their_own_age(world, cfg, monke
     r = growth.record(w.store)
     assert (r["views"], r["goal"]) == (17581, 21097) and growth.best(w.store)[0]["views"] == 17581
     assert "video000001" not in {x["video_id"] for x in growth.results(w.store)}, "it is no reading at 48 hours, so nothing is compared with it"
-    assert not growth.follows(w.store, w.now) and all(x["age"] >= 0 for x in r["new"])
+    assert not growth.follows(w.store, w.now) and all(x["age"] is None or x["age"] >= 0 for x in r["new"])
     n = len(calls)
     assert growth.read(cfg, w.store, w.now + HOUR) == 0 and {*calls[n].split(",")} == {"video000003", "video000004", "video000001", "video000002"}, "(1 and 2 are only asked along) the one that is gone is asked for a second time to be sure, the young one every hour"
     growth.read(cfg, w.store, w.now + 3.1 * DAY)
@@ -307,6 +307,19 @@ def test_week_against_week(world):
     assert growth.week(w.store, w.now)["state"] == "met"
     w.store._run("DELETE FROM results WHERE views<104")
     assert growth.week(w.store, w.now)["state"] == "early"
+
+
+def test_a_new_clip_shows_its_newest_number_from_the_first_reading_on(world, cfg):
+    """31 December: the best new video had 23,000 views, and the page did not name it, because it had no reading at a fixed age yet."""
+    w = world()
+    put(w.store, 1, w.now - 19 * HOUR, 23102, age=growth.NOW)
+    put(w.store, 2, w.now - 30 * HOUR, 1964, age=24)
+    w.store._run("INSERT INTO results(video_id, clip_id, account_id, age, views, likes, read_wall) VALUES('video000002','p2','yt-a',?,2100,1,?)", (growth.NOW, w.now))
+    w.store._run("UPDATE results SET read_wall=? WHERE video_id='video000001'", (w.now,))
+    growth.facts(cfg, w.store)
+    a, b = growth.record(w.store)["new"]
+    assert (a["now"], a["hours"], a["views"], a["best"]) == (23102, 19, None, None)
+    assert (b["now"], b["hours"], b["views"], b["age"], b["best"]) == (2100, 30, 1964, 24, 1964)
 
 
 def test_the_record_and_the_page(world, cfg):

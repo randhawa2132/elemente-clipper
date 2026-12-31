@@ -708,7 +708,7 @@ def _group_of(p: Path) -> int:
 def _streamlink_bin() -> str:
     sl = find_bin("streamlink")
     if not sl:
-        raise RuntimeError("streamlink not found (run the installer again: ./install.sh on macOS, install.bat on Windows)")
+        raise FileNotFoundError("streamlink not found (run the installer again: ./install.sh on macOS, install.bat on Windows)")
     return sl
 
 
@@ -1712,6 +1712,8 @@ def cli(cfg, args) -> int:
         done.set()
         signal.signal(signal.SIGINT, old)
     print(f"\n{_fmt_job(j)}\n{j.get('stage', '')}")
+    if j.get("status") == "queued":
+        print("It stays in the queue: the watcher (python -m clipper watch) tries it again.")
     for cid in j.get("clip_ids", []):
         print(f"  clip {cid}: {cfg.clips_dir / cid / 'clip.mp4'}")
     return 0 if j.get("status") == "done" else 1

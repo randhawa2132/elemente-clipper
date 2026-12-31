@@ -408,6 +408,7 @@ def test_a_face_that_leans_out_of_the_webcam_loses(tmp_path, monkeypatch):
     assert picked([a, b], (out, 0.44), (inside, 0.12)) == (1, True)
     assert picked([a, b, c], (out, 0.44), (seen, 1.0), (inside, 0.2)) == (1, True), "a little hair is missing: the strongest reaction still wins"
     assert picked([a], (out, 0.44)) == (0, False), "no eyes at all: the game is better"
+    assert picked([a, b], ((450, 154, 80, 100), 1.0), (inside, 0.12)) == (1, True), "26 % is cut: however strong, the face with eyes is taken"
     assert picked([a, b], ((352, 200, 80, 100), 0.5), (inside, 0.12)) == (1, True), "half of it is beside the webcam"
 
 

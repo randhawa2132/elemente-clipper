@@ -633,6 +633,7 @@ function rowHtml(s){
  <td class="x" data-l="Star"><input type="checkbox" class="ss"${s.star?" checked":""} aria-label="Star: post clips of this streamer first"></td>
  <td class="x" data-l="Busy chat"><input type="number" class="sm" min="1" max="1000" value="${s.min_messages??""}" placeholder="Automatic" aria-label="Chat messages in 5 seconds that count as busy"></td>
  <td data-l=""><button class="cbtn" data-a="save" disabled>Save</button> <button class="cbtn dng" data-a="del">Remove</button></td></tr>`}
+const turning=new Set();
 function renderStreams(){
  const f=($("#st-filter").value||"").toLowerCase().trim(),B=$("#st-body"),act=document.activeElement,at=act?.closest?.("#st-body tr"),old=new Map([...B.rows].map(r=>[r.dataset.key,r])),T=document.createElement("tbody");
  const rows=streams.filter(s=>!f||(s.name+" "+s.url+" "+s.key).toLowerCase().includes(f));
@@ -643,6 +644,7 @@ function renderStreams(){
  if(!want.length){T.innerHTML=`<tr><td colspan="11" class="help">${f?"No streamer matches.":"No streamers yet. Add the first one above."}</td></tr>`;want.push(T.rows[0])}
  for(const r of old.values())if(!want.includes(r))r.remove();
  want.forEach((r,i)=>{if(B.rows[i]!==r)B.insertBefore(r,B.rows[i]||null)});
+ for(const r of want)if(turning.has(r.dataset.key))r.querySelector(".se").disabled=true;
  if(at&&!B.contains(act)){const r=want.find(r=>r.dataset.key===at.dataset.key);if(r)(act.dataset.a&&r.querySelector(`[data-a=${act.dataset.a}]:enabled`)||r.querySelector(".se")).focus({preventScroll:true})}
  const on=streams.filter(s=>s.enabled).length,live=streams.filter(s=>s.live===true).length;
  $("#st-sum").textContent=`${on} of ${streams.length} watched${watcher.running?`, ${live} live now`:""}`}
@@ -671,11 +673,12 @@ $("#sa-found").onclick=async e=>{const b=e.target.closest("[data-found]");if(!b)
 // a streamer that is not watched any more: the clips that wait would still go out
 async function askWaiting(key,{left:n,left_part}){if(!n||!confirm(`${n===1?"1 clip of this streamer still waits":n+" clips of this streamer still wait"} and can go out. Also reject ${n===1?"it":"them"}?${left_part?" The next part of a story goes as well, so that story stays without an end.":""}`))return;
  toast((await post("/api/streams",{action:"reject_waiting",key})).message)}
-// on or off goes to the server alone and at once; the row changes when the server has answered
-async function watch(tr,on){const key=tr.dataset.key,sw=tr.querySelector(".se"),had=tr.contains(document.activeElement),
-  back=()=>{if(had)$(`#st-body tr[data-key="${CSS.escape(key)}"] .se`)?.focus({preventScroll:true})};sw.checked=on;sw.disabled=true;
- try{const r=await post("/api/streams",{action:"update",key,changes:{enabled:on}});tr.h="";toast(r.message);gotStreams(r);back();await askWaiting(key,r)}
- catch(err){toast(err.message,true);sw.checked=!on;sw.disabled=false;back()}}
+// on or off goes to the server alone and at once; the row changes when the server has answered. turning = the switches that wait for it
+async function watch(tr,on){const key=tr.dataset.key,sw=tr.querySelector(".se"),had=tr.contains(document.activeElement),row=()=>$(`#st-body tr[data-key="${CSS.escape(key)}"]`),
+  done=()=>{turning.delete(key);const r=row();if(r)r.h=""},back=()=>{if(had&&(document.activeElement||document.body)===document.body)row()?.querySelector(".se").focus({preventScroll:true})};
+ turning.add(key);sw.checked=on;sw.disabled=true;
+ try{const r=await post("/api/streams",{action:"update",key,changes:{enabled:on}});done();toast(r.message);gotStreams(r);back();await askWaiting(key,r)}
+ catch(err){done();toast(err.message,true);renderStreams();back()}}
 $("#st-body").addEventListener("input",e=>{const tr=e.target.closest("tr");if(!tr||e.target.matches(".se"))return;tr.classList.add("dirty");tr.querySelector("[data-a=save]").disabled=false});
 $("#st-body").addEventListener("change",e=>{if(e.target.classList.contains("sl")&&e.target.value==="__other"){const c=prompt("Language code (for example es):","");const v=(c||"").trim().toLowerCase();
   if(/^[a-z]{2,3}$/.test(v)){e.target.insertAdjacentHTML("afterbegin",`<option value="${esc(v)}">${esc(v)}</option>`);e.target.value=v}else{e.target.value="en"}}

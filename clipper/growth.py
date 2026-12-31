@@ -654,7 +654,8 @@ def week(store, now: float, aud: str | None = None) -> dict:
 
 
 def record(store, aud: str | None = None) -> dict | None:
-    """The best post so far (of this setup, or of the whole channel while the setup has none), the next goal, and the newest posts against the best one of the same age."""
+    """The best post so far (of this setup, or of the whole channel while the setup has none), the next goal, and the newest posts: "now" = the newest
+    number and "hours" its age, "views" = the one at the last fixed age, against the best one of that age."""
     aud, top = next(((a, t) for a in (aud, None) if (t := store._run(f"SELECT {LATEST} views, r.video_id, MAX(r.read_wall) read_wall, c.title FROM results r JOIN clips c ON c.id=r.clip_id WHERE r.views IS NOT NULL AND {FOR} GROUP BY r.video_id, r.clip_id ORDER BY 1 DESC LIMIT 1", (a, a), "one"))), (None, None))
     if not top or not top["views"]:
         return None
@@ -665,8 +666,10 @@ def record(store, aud: str | None = None) -> dict | None:
         r = store._run("SELECT r.views, r.age, c.title, (SELECT MAX(x.views) FROM results x JOIN posts q ON q.remote_id=x.video_id AND q.clip_id=x.clip_id JOIN clips c ON c.id=x.clip_id WHERE x.age=r.age "
                        f"AND {FOR} AND COALESCE(json_extract(q.features,'$.clean'),0)=?) best FROM results r JOIN clips c ON c.id=r.clip_id "
                        f"WHERE {FOR} AND r.video_id=? AND r.age>0 AND r.views IS NOT NULL ORDER BY r.age DESC LIMIT 1", (aud, aud, group, aud, aud, p["remote_id"]), "one")
-        if r:
-            new.append({"title": r["title"], "views": r["views"], "age": r["age"], "best": r["best"], "id": p["remote_id"]})
+        last = store._run(f"SELECT {LATEST} views, MAX(r.read_wall) read, c.title FROM results r JOIN clips c ON c.id=r.clip_id WHERE {FOR} AND r.video_id=? AND r.views IS NOT NULL", (aud, aud, p["remote_id"]), "one")
+        if last["read"]:
+            new.append({"title": last["title"], "now": last["views"], "hours": max(1, round((last["read"] - p["posted_wall"]) / HOUR)), "id": p["remote_id"],
+                        **({k: r[k] for k in ("views", "age", "best")} if r else {"views": None, "age": None, "best": None})})
         if len(new) == 5:
             break
     return {"title": top["title"], "id": top["video_id"], "views": top["views"], "at": top["read_wall"], "goal": round(top["views"] * GOAL), "likes": like, "likes_goal": round(like * GOAL) if like else None, "new": new}

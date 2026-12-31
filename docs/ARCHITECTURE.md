@@ -275,7 +275,7 @@ Public API (used by the watcher, the review server and the CLI):
 
 </details>
 
-1717 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
+1719 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
 
 ### `clipper/vodchat.py`
 
@@ -416,7 +416,7 @@ pipeline (motion, speech, chat, loudness) keeps working.
 
 </details>
 
-591 lines. Uses: ai, captions, clean, config, fonts, niches, platform_utils, senses. Used by: __main__, ai, cutter, doctor, finder, message, streamset, thumbs, vod. Tests that import it: test_any_audience, test_caption_language, test_cut_faults, test_fix_making, test_judge, test_makers, test_transcripts.
+593 lines. Uses: ai, captions, clean, config, fonts, niches, platform_utils, scout, senses. Used by: __main__, ai, cutter, doctor, finder, message, streamset, thumbs, vod. Tests that import it: test_any_audience, test_caption_language, test_cut_faults, test_fix_making, test_judge, test_makers, test_transcripts.
 
 ### `clipper/ai.py`
 
@@ -834,7 +834,7 @@ State: data/scout-<setup>.json. streams.json and this file change under the same
 
 </details>
 
-832 lines. Uses: audience, captions, config, growth, languages, levels, names, niches, platform_utils, sources, trends, ytproxy. Used by: levels, review, setups, vod. Tests that import it: test_any_audience, test_fix_making, test_fix_research, test_scout, test_setups, test_three_languages.
+832 lines. Uses: audience, captions, config, growth, languages, levels, names, niches, platform_utils, sources, trends, ytproxy. Used by: brain, levels, review, setups, vod. Tests that import it: test_any_audience, test_cut_faults, test_fix_making, test_fix_research, test_scout, test_setups, test_three_languages.
 
 ## Research and learning
 
@@ -941,7 +941,7 @@ Nothing here may stop a post: callers get an empty answer when something is wron
 
 </details>
 
-726 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
+729 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
 
 ### `clipper/levels.py`
 
@@ -1052,7 +1052,7 @@ Review-server endpoints for accounts, sign-in, keys, posting and diagnostics. Ea
 
 HTML / CSS / JS of the Settings panel on the review page (kept apart from review.py's server code).
 
-1474 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
+1477 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
 
 ### `clipper/setups_page.py`
 
@@ -1070,7 +1070,7 @@ Settings > Your viewers: the audience profile, line by line. Server side (get, p
 
 Settings > Results: what our posts brought, the goal, and what Clipper does about it. Server side (get) and page side in one place; review.py has the route and puts the text into the page. The numbers come from growth.view.
 
-108 lines. Uses: growth, message. Used by: review. Tests that import it: test_growth, test_levels, test_message.
+109 lines. Uses: growth, message. Used by: review. Tests that import it: test_growth, test_levels, test_message.
 
 ## Tests
 

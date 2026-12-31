@@ -347,7 +347,7 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
                 rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t)])
         if rows:
             break
-    if rows:
+    if rows := [r for r in rows if not r[0]["cam"] or _outside(r[0]) < NO_EYES]:
         big, clear = max(r[2] for r in rows), np.median([r[3] for r in rows]) or 1.0
 
         def points(r):
@@ -356,7 +356,7 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
             return (f["how"] + 0.3 * f["open"] + 0.25 * (1 - f["turn"]) + 0.35 * min(1.4, r[3] / clear) + 0.4 * r[2] / big + 0.15 * r[4] - blink
                     - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)) - 4 * max(0.0, _outside(r[0]) - 0.12))
         best = max(rows, key=points)
-        if not best[0]["cam"] or best[1]["how"] >= FLAT and _outside(best[0]) < NO_EYES:
+        if not best[0]["cam"] or best[1]["how"] >= FLAT:
             return best[0]
     vals = []
     for im, f, t in zip(ims, files, times):
