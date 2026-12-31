@@ -73,3 +73,25 @@ def test_settings_route_saves_backend_and_model(api):
     d = json.loads(api.get("/api/settings")[1])
     assert d["settings"]["ai"]["backend"] == "api" and d["settings"]["ai"]["api_model"] == "claude-sonnet-5-5"
     assert api.post("/api/settings", {"ai": {"backend": "gpt"}})[0] == 400
+
+
+def test_a_new_secret_wins_when_the_keychain_did_not_take_it(cfg, monkeypatch):
+    """The old value stays readable in a keychain that refuses to write (found by Codex)."""
+    import sys
+    import types
+    from clipper import secrets
+    chain, open_ = {}, [True]
+
+    def put(_s, name, value):
+        if not open_[0]:
+            raise RuntimeError("locked")
+        chain[name] = value
+    monkeypatch.setitem(sys.modules, "keyring", types.SimpleNamespace(set_password=put, get_password=lambda _s, n: chain.get(n)))
+    monkeypatch.setattr(secrets, "backend", lambda: "keychain")
+    secrets.set("key:youtube_api", "old-value-1")
+    open_[0] = False
+    secrets.set("key:youtube_api", "new-value-2")
+    assert chain["key:youtube_api"] == "old-value-1" and secrets.get("key:youtube_api") == "new-value-2"
+    open_[0] = True
+    secrets.set("key:youtube_api", "newer-value-3")
+    assert secrets.get("key:youtube_api") == chain["key:youtube_api"] == "newer-value-3" and secrets._file_get("key:youtube_api") is None

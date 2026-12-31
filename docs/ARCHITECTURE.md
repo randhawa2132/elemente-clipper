@@ -115,7 +115,7 @@ working backend, else file). The env var CLIPPER_SECRETS=file forces the file ba
 
 `python -m clipper doctor`: every check returns Check(level, name, detail, fix). Levels: OK, WARN (the app runs, something is missing or optional), FAIL (the app cannot do its job). The review page's "Get set up" card reuses check_ai / check_accounts / check_streams (/api/setup), so nothing here ever makes a paid or network call.
 
-286 lines. Uses: accounts, ai, brain, config, fonts, platform_utils, secrets, senses. Used by: __main__, review_accounts. Tests that import it: test_doctor, test_look.
+291 lines. Uses: accounts, ai, brain, config, fonts, platform_utils, secrets, senses. Used by: __main__, review_accounts. Tests that import it: test_doctor, test_look.
 
 ### `clipper/selftest.py`
 

@@ -163,10 +163,10 @@ def get(name: str) -> str | None:
     with _lock:
         _check_name(name)
         if backend() == "keychain":
-            import keyring
-            v = keyring.get_password(_state["service"], name)
-            if v is None:           # large values and keychain write failures are kept in the file backend (see set())
-                v = _file_get(name)
+            v = _file_get(name)     # first: set() leaves a file only when the keychain did not take the value, so it is the newer one
+            if v is None:
+                import keyring
+                v = keyring.get_password(_state["service"], name)
         else:
             v = _file_get(name)
     _remember(v)

@@ -43,6 +43,59 @@ We wanted a channel that runs by itself, for viewers in any country, and learns 
 
 **What we do not know yet:** whether these clips get more views than those of the original. We measure it, and we do not promise it.
 
+### The big parts, and how they work
+
+**A new layout.** The stream is on top (40%), gameplay is below (60%), and the captions sit on the border between them, so they cover neither. The gameplay plays at 10% volume. Clipper finds the gameplay itself, mostly Subway Surfers, and takes only videos their owners marked as free to use. Is the split picture really better than full screen? Clips outside of games with a clear face are made both ways by turns, and the results decide.
+Files: `cutter.py`, `display.py`, `gameplay.py`, `finder.py`, `captions.py`
+
+**A better research engine.** Once a day it collects the Shorts that win in your niche and compares each one with the size of its channel, so a small channel with a big hit counts more than a big channel with a normal day. It reads titles, lengths, topics, tags, comments, holidays and planned streams, and studies trendsetters like MrBeast. It also reads your own results.
+Files: `trends.py`, `tags.py`, `viewers.py`, `insights.py`
+
+**A planner you can check.** From this it writes the plan of the day: which moments to look for, how to begin, which titles work, what to avoid. Every line needs proof, such as a video with its views. A line without proof is marked as a rule of the craft. An AI reviewer compared the old and the new plan without knowing which was which: 32 against 45 of 60 points.
+Files: `trends.py`, `growth.py`, `levels.py`
+
+**Automation for each audience.** You choose the country, the languages and the niche. Clipper then looks for proof that this audience exists, and sets up the searches, streamers, title language, captions, tags and posting hours for it. Nothing about one country is fixed in the code. You can switch audiences and go back.
+Files: `audience.py`, `setups.py`, `languages.py`, `scout.py`, `niches/`
+
+### Working with the YouTube algorithm
+
+Nobody outside YouTube knows the algorithm, and we have not cracked it. What YouTube says in public is that it follows the viewers: do they stay, or do they swipe away? So we work on that, and measure.
+
+| What should happen | What Clipper does |
+|---|---|
+| People stop scrolling | No frozen first picture, no filler words at the start, a face or movement in the first second |
+| People keep watching | The cut keeps the build-up and the payoff and ends when the moment is over. Gameplay always moves below |
+| The right people see it | Title, captions and tags in the language of this audience, and only tags that are true for the clip |
+| A hit gets more | When a clip runs at least 5 times better than usual, more clips of that streamer go out first |
+| Fresh topics go out in time | Clips from a big live event go ahead of the others |
+| Every week gets better | The goal is 20% above our own best clip. When a week misses it, Clipper changes one thing, measures it, and takes it back if it did not help |
+| We learn where people leave | With the YouTube Analytics permission it reads how much of each clip is watched and where viewers go |
+
+The goal is a goal, not a result. The page shows whether it was reached.
+
+### Problems we solved
+
+Found while the app ran on a real channel and in our own tests. The numbers were measured on our server.
+
+| Problem | Cause | Now |
+|---|---|---|
+| **Clips started with a frozen picture.** 42 of 48 posted clips stood still at the start, about 1 second in the typical case | A stream recording shows no picture until its next full frame, and the cut began before it | The cut reads from 10 seconds earlier, and every finished clip is checked for a still start before it is stored |
+| **The whole app stopped responding**, once for 3 hours | Memory. The soft limit slowed the program down until nothing moved, but never restarted it | One clip is rendered at a time, and a job that brings the program down three times is left out |
+| **The disk filled up** with 22 GB of recordings | Old recordings were not deleted on every channel | Recordings go after a set number of hours. Finished videos move to a USB drive, used gameplay is deleted |
+| **Clips were lost when the AI was slow** | A moment without an answer was given up | It waits and is made later. In a test with the AI slow for 2 hours, 0 of 30 live moments were lost |
+| **The best part was missing**, or the clip began with "so, um" | The cut followed the AI's seconds exactly | The code knows where the payoff is, skips filler words and ends on a finished sentence |
+| **A post could go out twice** after a crash in the middle of an upload | Nobody knew whether YouTube had taken it | The app asks YouTube, or you, before it tries again. 120 crashes on purpose: nothing twice |
+| **"Sign in to confirm you're not a bot"** on YouTube | YouTube had blocked the server's IPv6 address | YouTube is reached over IPv4. No cookies needed |
+| **The research found nothing** | YouTube's public channel lists stopped answering | The same lists come through the official API |
+| **One damaged file stopped the research** | Files were trusted | A damaged file counts as empty or is set aside, and the run goes on |
+| **Words on thumbnails said false things**, for example that a player is dead when only the game figure died | Lists of forbidden words never end | Some topics never go on a picture, and the second judge refuses words that could mislead about a person |
+| **Finished videos gave weak clips** | Without a chat only movement was left to go by | The AI reads YouTube's own captions of the whole video first |
+| **Too many clips were held back** | A joke was treated like an insult | Only a short list of serious things is held back |
+
+Our new code brought faults of its own. Tests found them before they were live: a recording whose sound stopped for 20 seconds needed over 4 GB of memory to render (now under 0.7 GB), and captions came up to 2.8 seconds early when sound or picture started late.
+
+**Not solved: the score.** The AI gave 157 of 167 posted clips 5 or 6 points, and those points did not predict the views. We built a new score that learns from the channel's own results. In its first exam it was not better than the old one, so it stays off until it passes with enough new clips.
+
 It is open source under the same licence, GPL-3.0.
 
 ## Use it responsibly

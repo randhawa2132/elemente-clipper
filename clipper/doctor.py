@@ -108,6 +108,11 @@ def check_streamlink() -> Check:
     return Check(OK, "streamlink", f"{getattr(streamlink, '__version__', '')} {sl}".strip())
 
 
+def check_ytdlp() -> Check:
+    yt = C.find_bin("yt-dlp")
+    return Check(OK, "yt-dlp", yt) if yt else Check(WARN, "yt-dlp", "not found: no gameplay, no past YouTube streams and no TikTok import", "python -m pip install -r requirements.txt")
+
+
 def check_packages() -> Check:
     missing = []
     for mod in ("PIL", "numpy", "websockets", "googleapiclient", "google_auth_oauthlib", "google_auth_httplib2", "keyring", "anthropic"):
@@ -249,7 +254,7 @@ def check_whisper(cfg) -> Check:
 
 # ---------------------------------------------------------------------------------------------- runner
 def collect(cfg, ci: bool = False, port: int = 8765) -> list[Check]:
-    checks: list[Check] = [check_python(), *check_ffmpeg(), check_streamlink(), check_packages(), check_models(cfg),
+    checks: list[Check] = [check_python(), *check_ffmpeg(), check_streamlink(), check_ytdlp(), check_packages(), check_models(cfg),
                            check_fonts(cfg), check_encoder(cfg), check_secrets()]
     if not ci:
         checks.append(check_ai(cfg))
