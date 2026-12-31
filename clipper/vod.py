@@ -319,7 +319,13 @@ def cancel(cfg, job_id: str) -> bool:
 
 
 def _pid_alive(pid) -> bool:
-    return pid_alive(pid)
+    """A Clipper that still runs. After a power cut another program can have its number."""
+    if not pid_alive(pid):
+        return False
+    try:
+        return b"clipper" in Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+    except OSError:                 # no /proc: macOS, Windows
+        return True
 
 
 def _after_crash(cfg, j: dict, now: float):
@@ -1332,7 +1338,12 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
 
     # --- download ----------------------------------------------------------------------------------
     t0 = time.time()
-    dl = download(cfg, ctl, meta, start, end, workdir, dl_progress)
+    try:
+        dl = download(cfg, ctl, meta, start, end, workdir, dl_progress)
+    except BaseException:           # else the chat goes on, writes "reading chat" into the ended job, and the queue waits for it
+        abort_chat.set()
+        chat_thread.join(20)
+        raise
     ctl.has_video = True
     vod_path: Path = dl["file"]
     dl_start, dl_dur = float(dl["dl_start"]), float(dl["dl_dur"])
@@ -1578,6 +1589,8 @@ def run_job(cfg, store, job_id: str, stop: threading.Event | None = None, on_sto
         keep = bool(_opt(cfg, "keep_video", False))
         for name in ("cal.ts", "full.ts") + (() if keep else ("vod.ts",)):
             (workdir / name).unlink(missing_ok=True)
+        for f in workdir.glob("ytdl.*"):          # of a download that failed: it can be several GB
+            f.unlink(missing_ok=True)
         try:
             j = get_job(cfg, job_id) or {}
             if not gameplay_job:

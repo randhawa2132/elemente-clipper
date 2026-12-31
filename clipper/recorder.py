@@ -23,6 +23,7 @@ _children_lock = threading.Lock()
 
 def _register(p: subprocess.Popen):
     with _children_lock:
+        _children.difference_update([q for q in _children if q.poll() is not None])         # an ended one kept here keeps its pipes open: after weeks no file can be opened any more
         _children.add(p)
 
 
@@ -106,9 +107,11 @@ class Session:
         anchors = list(self.anchors)
         if not anchors:
             return wall_ts - self.start_wall
+        before = 0.0
         for seen, end in anchors:
             if seen >= wall_ts:
-                return max(0.0, end - (seen - wall_ts))
+                return max(before, end - (seen - wall_ts))      # an ad is not recorded: a moment inside it lies at the end of what was there, not an ad's length earlier
+            before = end
         seen, end = anchors[-1]
         return end + (wall_ts - seen)
 

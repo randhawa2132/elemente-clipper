@@ -248,3 +248,22 @@ def test_every_second_clip_has_the_card_and_both_start_at_the_reading(cfg, films
     assert [(d["message"]["side"], d["start"], d["check"]["why"]) for d in got.values()] == [("with", 6.85, ""), ("without", 6.85, ""), ("", 6.85, "")]
     assert got["three"]["message"]["why"] and [len(yellow(shot(cfg.clips_dir / c / "clip.mp4", 0.0))) > 30 for c in got] == [True, False, False]
     assert [r["state"] for r in w.store._run("SELECT state FROM message_turns", (), "all")] == ["done", "done"]
+
+
+def test_the_judge_reads_the_message_as_it_was_typed(cfg, films, monkeypatch):
+    """The transcript said "GTA Sa", the message "gta 6": the title, the tags and the description named the wrong game."""
+    w, prompts = World(cfg, monkeypatch), []
+
+    def down(_cfg, prompt, **_k):
+        prompts.append(prompt)
+        raise RuntimeError("down")
+    monkeypatch.setattr(ai, "run_claude", down)
+    monkeypatch.setattr(ai, "heuristic_range", lambda ctx, c: (5.0, 16.0))
+    monkeypatch.setattr(cutter, "find_face", lambda *a, **k: None)
+    monkeypatch.setattr(thumbs, "make", lambda *a: None)
+    cfg.ai.enabled, cfg.ai.frames = True, False
+    words = say(TALK[:20]) + say("bhai tumne GTA Sa me kitni baar mission kiya hai", 7.0) + say(MORE, 11)
+    ctx = cutter.make_ctx(cfg, "speed", "youtube", "Speed", "", "irl", "u", {"channel": "speed", "wall_ts": time.time(), "source": "sound"}, "speed")
+    ctx.update(given_words=(words, {"raw": words}), senses_budget=0, chat=[sc("Bhai tumne gta 6 me kitni baar mission kiya hai"), sc("hi all of you", sc=False)])
+    cutter.analyse_and_render(cfg, w.store, "one", ctx, films / "s.mp4", 0.0, 30.0)
+    assert "t=7: Bhai tumne gta 6 me kitni baar mission kiya hai" in prompts[0].split("READ OUT")[1] and "hi all of you" not in prompts[0]

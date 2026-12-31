@@ -268,6 +268,9 @@ def build_prompt(ctx: dict, cfg) -> str:
                         "each frame is labelled with its time in window seconds: "
                         + ", ".join(f"t={t:.0f}s" for t in frames)
                         + f"). Use it to see what is on screen: {A['frames_hint']}.")
+    read_out = "" if not ctx.get("read_out") else (
+        "\n\nREAD OUT (paid messages the streamer reads in this window, as the viewers typed them: where the transcript heard something else, also a "
+        "name or a game, these are the right words)\n" + block("\n".join(f"t={t:.0f}: {x}" for t, x in ctx["read_out"])))
     senses_block = ""
     if ctx.get("senses_lines") is not None:
         pk = ctx.get("senses_peak")
@@ -374,7 +377,7 @@ CHAT + AUDIO TIMELINE (per 5 s: messages counted, unique chatters, top tokens, s
 {block(chr(10).join(tl_lines) or '(no chat data)')}
 
 TRANSCRIPT ({A['transcript_label']})
-{block(chr(10).join(tr_lines) or '(no speech detected)')}{senses_block}{frames_block}
+{block(chr(10).join(tr_lines) or '(no speech detected)')}{read_out}{senses_block}{frames_block}
 
 TASK
 {task}
@@ -880,7 +883,7 @@ def fix_social(text, ctx: dict) -> str:
 
 
 _PROMO_LINE = re.compile(r"^\s*(🎥\s*)?(watch\b.*\b(live|full stream|stream)\b.*:|.*\b(live|full stream):\s*https?://)", re.I)
-_URL_RX = re.compile(r"(?:https?://|www\.)\S+|\b(?:[\w-]+\.)+(?:[a-z]{2,6}/\S*|(?:com|net|org|tv|gg)\b)", re.I)
+_URL_RX = re.compile(r"(?:https?://|www\.)\S+|\b(?:[\w-]+\.)+(?:[a-z]{2,6}/\S*|(?:com|net|org|tv|gg|ru|xyz|io|ly|cc|vip|bet|biz|info|shop|site|store|online|club|link|app)\b)", re.I)
 _PROMO_WORD = re.compile(r"\b(live|stream|watch|clipped|follow|subscribe|channel)\b", re.I)
 # "Follow @x", "Subscribe for more", "Watch Carry live on YouTube"; not "Follow the car, says Payal" or "Watch party goes wrong live on camera"
 _SITE = r"(?:youtube|twitch|kick|instagram|tiktok|facebook)"

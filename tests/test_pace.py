@@ -432,15 +432,18 @@ INTERRUPTED = "interrupted: check your channel first, this video may already be 
 @pytest.fixture
 def google(cfg, monkeypatch, tmp_path):
     """youtube.upload_to with a fake Google client. g.steps: what each next_chunk does (an exception, None = more, a dict = the answer).
-    The first step opens the upload, as in the real client."""
+    The first step opens the upload, as in the real client. The last one goes on for ever."""
     import googleapiclient.discovery
     import googleapiclient.http
     g = SimpleNamespace(steps=[], resumable_uri=None)
 
+    def step():
+        return g.steps.pop(0) if len(g.steps) > 1 else g.steps[0]
+
     def next_chunk():
-        s = g.steps.pop(0)
+        s = step()
         if s == "opened":
-            g.resumable_uri, s = "https://upload", g.steps.pop(0)
+            g.resumable_uri, s = "https://upload", step()
         if isinstance(s, BaseException):
             raise s
         return None, s
@@ -449,6 +452,7 @@ def google(cfg, monkeypatch, tmp_path):
     monkeypatch.setattr(googleapiclient.http, "MediaFileUpload", lambda *a, **k: None)
     monkeypatch.setattr(youtube, "credentials_for", lambda *a: None)
     monkeypatch.setattr(youtube, "build_body", lambda *a: {})
+    monkeypatch.setattr(youtube, "UPLOAD_PAUSE_S", 0)
     g.send = lambda: youtube.upload_to(cfg, {"id": "yt-a"}, {"id": "c", "path": "c.mp4"})
     return g
 
@@ -493,6 +497,23 @@ def test_what_an_upload_without_an_answer_means(google, steps, kind):
         assert str(e.value) == INTERRUPTED
     else:
         assert type(e.value) is kind and "HttpError" not in str(e.value) and "invalid_grant" not in str(e.value)
+
+
+def test_a_short_fault_in_the_middle_of_an_upload_does_not_cost_the_post(google):
+    """One 503 and the clip was "check your channel first", with a place of the day gone. The same upload goes on, so there is no second video."""
+    google.steps = ["opened", http_error(503), None, ConnectionResetError("reset"), {"id": "v1"}]
+    assert google.send()[0] == "v1"
+
+
+def test_posting_is_back_soon_after_youtube_is(world):
+    """After 3 hours without YouTube the first post came 96 minutes late."""
+    w = world()
+    for i in range(3):
+        w.clip(f"youtube-{i}", 7.0)
+    back = w.now + 3 * 3600
+    w.answer = lambda clip: youtube.NotReached("no answer") if w.now < back else None
+    w.run(0.25, step=15)
+    assert w.sent and w.sent[0][0] - back <= 21 * 60
 
 
 def test_a_lost_answer_counts_for_the_limit_and_the_gap(world):

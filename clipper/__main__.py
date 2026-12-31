@@ -54,6 +54,7 @@ def _watch(args):
     from .sources import parse_all
     from .streamset import StreamSet
     cfg = _cfg(args)
+    stamp = C.override_stamp()          # now, not when the loop below begins: what the user saves while Clipper starts is used too
     explicit = bool(getattr(args, "stream", None) or getattr(args, "channel", None))
     sources = _sources(cfg, args)
     if args.autopost:
@@ -104,13 +105,12 @@ def _watch(args):
         log.info("past-stream clipping worker not available (%s)", e)
     except Exception:  # noqa: BLE001
         log.exception("VOD worker failed to start")
-    if getattr(cfg.trends, "enabled", True):   # daily trend radar: rewrites playbook.md from what is winning now
-        try:
-            from . import trends
-            trends.TrendRadar(cfg, store, stop).start()
-            log.info("%s", trends.status_line(cfg))
-        except Exception:  # noqa: BLE001
-            log.exception("trend radar failed to start (the clipper keeps running)")
+    try:                                       # daily trend radar: rewrites playbook.md from what is winning now. Off = it waits, so the page can switch it on
+        from . import trends
+        trends.TrendRadar(cfg, store, stop).start()
+        log.info("%s", trends.status_line(cfg))
+    except Exception:  # noqa: BLE001
+        log.exception("trend radar failed to start (the clipper keeps running)")
     log.info("watching %s (Ctrl+C to stop)", ", ".join(f"{s.key}[{s.chat_kind}]" for s in sources) or "nothing yet")
     from .notify import Reporter, send
     Reporter(cfg, store, recorders, cutter, live_sources, stop, lambda: engine).start()
@@ -147,7 +147,6 @@ def _watch(args):
 
     # ---- hot reload: data/streams.json and data/settings.json are written by the review page's settings panel
     interval = float(os.environ.get("CLIPPER_RELOAD_SECONDS", "10") or 10)
-    stamp = C.override_stamp()
     last_poll = time.time()
 
     def poll_overrides():
@@ -195,7 +194,7 @@ def _watch(args):
         streamset.stop_all()
         engine.stop_all()
         streamset.join_all(timeout=40)
-        cutter.join(timeout=5)
+        cutter.join(timeout=15)         # moments that wait for a worker are written down
         kill_all_children()
         if stop.is_set():
             noted.join(10)

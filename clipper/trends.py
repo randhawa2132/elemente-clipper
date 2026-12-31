@@ -460,6 +460,19 @@ def save_watchlist(cfg, rows: list[dict]) -> None:
     C.write_json_atomic(_watch_file(cfg), rows)
 
 
+def _wnames(row: dict) -> set[str]:
+    return {n for n in (str(row.get("channel_id") or "").lower(), "@" + str(row.get("handle") or "").lower().lstrip("@")) if n not in ("", "@")}
+
+
+def _save_after_run(cfg, rows: list[dict], had: set[str]) -> None:
+    """A run takes minutes: what the user took off the list or added meanwhile counts. had: the names in it when the run began."""
+    now = load_watchlist(cfg)
+    there = {n for r in now for n in _wnames(r)}
+    new = [r for r in now if not _wnames(r) & had]
+    out = (had - there) | {n for r in new for n in _wnames(r)}
+    save_watchlist(cfg, [r for r in rows if not _wnames(r) & out] + new)
+
+
 def resolve_handle(handle: str) -> str:
     """Channel id of a YouTube @handle via the public channel page (cached by the caller)."""
     h = handle.lstrip("@")
@@ -1509,6 +1522,7 @@ def collect(cfg, store=None, use_api: bool = True, use_ai: bool = False, profile
     profiles = profiles or _profiles(cfg)
     prev_latest = _prev_run(cfg, profiles[0]["niche"])
     rows = load_watchlist(cfg)
+    had = {n for r in rows for n in _wnames(r)}
     aud = audience.key(cfg)
     own_ids, own_map = set(own_channels(cfg)), own_channels(cfg, aud)       # never study any of ours; learn from this setup's
     once = _seeded(cfg)
@@ -1780,7 +1794,7 @@ def collect(cfg, store=None, use_api: bool = True, use_ai: bool = False, profile
         over = sum(1 for r in rows if r.get("niche") in (n, None)) - cap
         for r in sorted((r for r in rows if r.get("source") == "discovered" and r.get("niche") == n), key=lambda r: r.get("best_outlier", 0.0))[:max(0, over)]:
             rows.remove(r)
-    save_watchlist(cfg, rows)
+    _save_after_run(cfg, rows, had)
     api_info["units"] = bud.used - bud.start_used
     if key:
         log.info("YouTube API: %d queries, %d quota units (%d/%d today)", len(api_info["queries"]), api_info["units"], bud.used, bud.total)
@@ -1817,7 +1831,8 @@ def _find_setters(bud, key, p: dict, hears: list, known: set, cache: dict) -> li
     if not region:
         return []
     ids = []
-    for cat in ("22", "23", "24"):              # people, comedy, entertainment
+    # a gaming channel wants those who play: people and entertainment gave family vlogs for India on 31 December, gaming gave GamerFleet and Carry Depie
+    for cat in ("20", "23") if "gaming" in (p.get("likes") or []) else ("22", "23", "24"):              # gaming, comedy / people, comedy, entertainment
         with contextlib.suppress(ApiError):
             d = bud.api(key, "videos", {"part": "snippet,statistics,contentDetails,status", "chart": "mostPopular", "videoCategoryId": cat, "regionCode": region, "maxResults": 50}, 1)
             for it in d.get("items") or []:
@@ -2316,10 +2331,12 @@ def _hits(store, own, aud: str) -> list[dict]:
     views this run read itself, else from the hourly results."""
     from . import growth
     done = [i["views"] for i in own if i["age_hours"] >= 24]
-    usual = statistics.median(done) if len(done) >= growth.WIN_N else None
+    st, runs = growth.standing(store, aud=aud), growth.runs(store, time.time(), aud)
+    over = {r["title"] for r in runs if r["over"]}
+    usual = st["usual"] if st["n"] and not st["old"] else statistics.median(done) if len(done) >= growth.WIN_N else None
     now = [] if usual is None else [{"video_id": i["video_id"], "title": i["title"], "views": i["views"], "usual": round(usual), "hours": i["age_hours"]} for i in own
-                                    if i.get("ours") and i["age_hours"] <= growth.RUN_S / 3600 and i["views"] > max(growth.BIG, growth.RUN_X * usual)]
-    return sorted(now, key=lambda h: -h["views"]) or growth.runs(store, time.time(), aud)
+                                    if i.get("ours") and i["title"] not in over and i["age_hours"] <= growth.RUN_S / 3600 and i["views"] > max(growth.BIG, growth.RUN_X * usual)]
+    return sorted(now, key=lambda h: -h["views"]) or [r for r in runs if not r["over"]]
 
 
 def _hit(cfg, store, aud: str, own=()) -> tuple[str, dict[str, list[str]]]:
@@ -2347,7 +2364,8 @@ def _measured(cfg, store, aud: str, own=()) -> str:
         from . import growth, insights, levels
         hit = _hit(cfg, store, aud, own)[0]
         out = [f"- OUR BIGGEST HIT, one example and not a rule: {hit}"] if hit else []
-        known = growth.worked(store, aud)[:12]
+        known = growth.worked(store, aud)           # best first
+        known = known if len(known) <= 12 else known[:6] + known[-6:]
         out += [f"- {g['kind']}, {clean(g['value'], 60)}: usually {g['views']} views, x{g['x']} of all ({g['n']} posts)" for g in known]
         st = growth.standing(store, time.time(), aud)
         if st["n"]:
@@ -2634,6 +2652,22 @@ def validate_playbook(text: str, mine=()) -> str | None:
     if "\x00" in t:
         return "playbook contains an invalid character"
     return None
+
+
+def _fit(text: str, keep) -> str:
+    """A few characters too many must not cost the plan of the day: the last line of the fullest section goes, until it fits. keep = lines that stay."""
+    lines, keep = text.strip().split("\n"), {ln.strip() for ln in keep}
+    while len("\n".join(lines)) > PLAYBOOK_MAX:
+        by, h = {}, -1
+        for i, ln in enumerate(lines):
+            if i < 2 or any(_norm_heading(ln) == x or _norm_heading(ln).startswith(x + " (") for x in PLAYBOOK_HEADINGS):
+                h = i
+            elif ln.strip() and ln.strip() not in keep:
+                by.setdefault(h, []).append(i)
+        if not by:
+            break
+        del lines[max(by.values(), key=len)[-1]]
+    return "\n".join(lines)
 
 
 def normalize_playbook(text: str, today: str, winners: int, channels: int) -> str:
@@ -3006,7 +3040,7 @@ def _ai_step(cfg, res, winners, own, prev_latest, today, mode, ig=None, profile=
         known_x = {*re.findall(r"\bx\d+\.\d", "\n".join((profile or {}).get("setters") or []))}            # "built like" somebody needs the video and its number as proof
         text = "\n".join(ln for ln in text.splitlines() if ln not in bad and ("(built like" not in ln or known_x & {*re.findall(r"\bx\d+\.\d", ln.split("(built like")[1])}))
         res["changes"] = [*res["changes"], *(f"Left out for the word {_BAD_WORD.search(ln)[1].lower()}: {clean(ln, 80)}" for ln in bad)]
-        text = _with_craft(mark_guesses(normalize_playbook(text, today, counts["winners"], n_ch), prompt), rules)
+        text = _fit(_with_craft(mark_guesses(normalize_playbook(text, today, counts["winners"], n_ch), prompt), rules), [*mine, *(ln for v in rules.values() for ln in v)])
     reason = validate_playbook(text, mine)
     if reason:
         with contextlib.suppress(OSError, TypeError):
@@ -3090,9 +3124,7 @@ def next_run(cfg, now: float | None = None) -> float | None:
         hh, mm = 8, 0
     d = datetime.fromtimestamp(base)
     cand = d.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    if cand.timestamp() < base:
-        cand += timedelta(days=1)
-    t = base if (latest or {}).get("status") == "error" else cand.timestamp()   # failed runs retry after the short gap
+    t = base if (latest or {}).get("status") == "error" else max(base, cand.timestamp())         # as due() does; failed runs retry after the short gap
     return max(t, now, _new_units().timestamp() if _waits(cfg, latest) else 0)
 
 

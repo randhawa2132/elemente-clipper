@@ -516,7 +516,7 @@ def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, 
     # from a good streamer; then the newest
     big = {c["id"] for c, _p, _why in out if _ai(c).get("maker")}
     lead = max(((p, c["id"]) for c, p, why in out if c["id"] in big and not why), default=(0, ""))[1] if big and makers.turn(store, acct["id"], now) else ""
-    out.sort(key=lambda t: (t[0]["id"] in big and t[0]["id"] != lead, t[0]["id"] not in due or bool(t[2]), t[0]["id"] not in top, t[0]["id"] not in look, t[0]["id"] != lead, turn(t[0]), t[0]["id"] in last, t[0]["id"] not in ahead, -t[1], not growth.opens_well(_ai(t[0])), growth.drawn(t[0]["id"]) != growth.block(now), -(t[0].get("created_wall") or 0)))
+    out.sort(key=lambda t: (t[0]["id"] in big and t[0]["id"] != lead, t[0]["id"] not in due or bool(t[2]), t[0]["id"] not in top, t[0]["id"] not in look, t[0]["id"] != lead, turn(t[0]), t[0]["id"] in last, t[0]["id"] not in ahead, -t[1], not growth.clear(t[0]), not growth.opens_well(_ai(t[0])), growth.drawn(t[0]["id"]) != growth.block(now), -(t[0].get("created_wall") or 0)))
     return out
 
 
@@ -1072,7 +1072,7 @@ class AccountWorker(threading.Thread):
         if isinstance(e, youtube.BadVideo) and self.fails:      # not only this clip: do not try them all
             self._pause(BAD_PAUSE_S, f"YouTube refused {self.fails + 1} videos in a row, each clip shows why")
         self.fails += 1       # post_one recorded and notified; do not hammer, and do not use up all clips on a bad day
-        self.not_before = time.time() + min(FAIL_BACKOFF_S * 2 ** (self.fails - 1), FAIL_BACKOFF_MAX_S)
+        self.not_before = time.time() + min(FAIL_BACKOFF_S * 2 ** (self.fails - 1), 2 * FAIL_BACKOFF_S if isinstance(e, youtube.NotReached) else FAIL_BACKOFF_MAX_S)
 
     def _run_post(self, acct: dict, clip: dict, manual: bool, claim: float, asked: float = 0.0) -> bool:
         """Send a clip that is already claimed (claim: what the store returned). asked: when the user pressed Post."""
@@ -1185,6 +1185,7 @@ class AccountWorker(threading.Thread):
             run = {k for k, v in follow.items() if v.get("run")} if part and growth.explores(store, acct["id"]) else set()       # then it is the turn of the others
             spare = early(acct, store, now)
             ready = [r for r in rank(cfg, acct, store, now) if (auto or wanted(r[0], acct["id"])) and (not first or spare(r[0]) and (growth.urgent(r[0], now, follow) or run and streamer_key(r[0]) not in run) or part and series.promised(store, r[0], acct["id"]))]
+            ready = [r for r in ready if not store.same_moment(r[0]["id"])]           # claim_auto refuses it, and then nothing would go out
             big = [c["id"] for c, _p in ready if _ai(c).get("maker")]          # one a day has its turn (queue), the others only take the places that nothing else wants
             ready = [r for r in ready if r[0]["id"] not in big[makers.turn(store, acct["id"], now):]] or ready
             if first and not ready:
@@ -1201,11 +1202,16 @@ class AccountWorker(threading.Thread):
         self._publish_state()
 
     def run(self):
+        failed = 0
         while not self.stop_evt.wait(self.tick_s):
             try:
                 self.tick()
+                failed = 0
             except Exception:  # noqa: BLE001
                 log.exception("%s worker error", self.account_id)
+                failed += 1
+                if failed == 20:            # about 5 minutes: nothing goes out, and nothing else would say so
+                    notify.send(self.cfg, "run", "Posting does not work", "Clipper fails each time it looks for the next clip. Open Settings, Help and copy the problem report.", phone=True)
 
 
 # ---------------------------------------------------------------- engine (lives in the watcher)

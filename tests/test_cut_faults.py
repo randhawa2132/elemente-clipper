@@ -368,6 +368,23 @@ def test_a_stop_while_a_waiting_moment_is_made_keeps_it(live, monkeypatch):
     assert len(list(live.wait.iterdir())) == 2 and not live.c.store.list()
 
 
+def test_a_moment_that_waited_for_a_free_worker_is_made_after_the_next_start(cfg, live, monkeypatch):
+    """Three workers: the fourth moment was only in memory, and a stop lost it without a trace."""
+    taken, made = [], []
+    c = cutter.Cutter(cfg, live.c.store, {}, threading.Event(), {})
+    monkeypatch.setattr(c, "process", lambda *a: taken.append(1))
+    c.q.put(({"channel": "x"}, None, None, None, 0))
+    c.stop_evt.set()
+    c._work()
+    assert taken == [1]
+    monkeypatch.setattr(cutter, "analyse_and_render", lambda c, s, cid, *a, **k: made.append(cid))
+    live.c.stop_evt.set()
+    live.run()
+    assert not made and sorted(f.name for f in live.wait.iterdir()) == [f"{live.cid}.json", f"{live.cid}.ts"]
+    cutter.Cutter(cfg, live.c.store, {}, threading.Event(), {}).again()
+    assert made == [live.cid] and not list(live.wait.iterdir())
+
+
 def test_a_fault_without_a_stop_is_still_a_failure(live, monkeypatch):
     monkeypatch.setattr(cutter, "analyse_and_render", fails_all)
     with pytest.raises(RuntimeError):
@@ -510,3 +527,14 @@ def test_the_story_of_a_past_stream_waits_for_the_ai_but_not_for_ever(cfg, past,
     job = vod.get_job(cfg, j)
     assert job["status"] == "done" and len(told) == min(down, vod.STORY_TRIES) + 1
     assert {c["id"] for c in store.list("pending")} == set(ids) and "2 clips" in job["stage"]
+
+
+def test_a_word_that_is_mostly_outside_the_cut_is_no_caption(cfg, tmp_path, monkeypatch):
+    """Five of eight clips opened on the last word of the sentence before them, or ended on the first one after them."""
+    words, asked = [("do.", 0.5, 1.1), ("mere", 1.1, 1.4), ("ko", 1.4, 1.6), ("bas", 4.0, 4.0), ("sofa", 5.99, 6.5)], []
+    assert [w[0] for w in cutter._clip_words(words, 1.0, 6.0)] == ["mere", "ko", "bas"]
+    monkeypatch.setattr(second, "sheet", lambda *a: True)
+    monkeypatch.setattr(second, "read", lambda answer: answer)
+    monkeypatch.setattr(second.ai, "run_claude", lambda c, prompt, **k: asked.append(prompt) or {})
+    second.look(cfg, tmp_path / "x.mp4", 0.0, {"title": "t", "start": 1.0, "end": 6.0}, words, tmp_path, "")
+    assert "mere" in asked[0] and "sofa" not in asked[0] and "do." not in asked[0]

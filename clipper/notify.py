@@ -107,7 +107,7 @@ def _show(argv, env):
 PHONE_URL = "http://10.0.0.224:8090"        # the ntfy server that already runs on this machine
 PHONE_TOPIC = "ntfy:topic"                  # where the topic is kept (secrets): whoever knows it can read the messages
 PHONE_EVENTS = {"login", "ig_login", "storage", "transcripts", "ai"}      # what needs the user; other callers say phone=True
-PHONE_ALWAYS = {"login", "ig_login", "stopped"}     # nothing goes on without the user: sent also when the places of the day are taken
+PHONE_ALWAYS = {"login", "ig_login", "stopped", "storage"}     # nothing goes on without the user: sent also when the places of the day are taken
 PHONE_A_DAY = 5
 HOT = "hot:"                                # `once` of a clip that waits for a look starts with this: at most PHONE_HOT of the places
 PHONE_HOT = 2
@@ -228,8 +228,8 @@ def _phone_post(cfg, title: str, message: str, click: str = "") -> str:
     if _open_line(phone_state(cfg)["url"]):
         return NEEDS_TLS
     body = {"topic": topic, "title": secrets.scrub(title)[:100], "message": secrets.scrub(message)[:400], "priority": 4, "tags": ["clapper"]}
-    if click and (page := phone_state(cfg)["page"]):
-        body["click"] = page + click
+    if page := phone_state(cfg)["page"]:
+        body["click"] = page + (click or "/")
     req = urllib.request.Request(phone_state(cfg)["url"], json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
         with urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({})).open(req, timeout=6) as r:

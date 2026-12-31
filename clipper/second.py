@@ -125,5 +125,5 @@ def look(cfg, src: Path, a_off: float, d: dict, words, work: Path, crop: str) ->
     img = Path(work) / "second.jpg"
     if not sheet(src, a_off + start, dur, img, at, crop):
         raise RuntimeError("no pictures of the cut")
-    said = [(t, max(0.0, a - start), b - start) for t, a, b in words if b > start + 0.02 and a < d["end"]]
+    said = [(t, max(0.0, a - start), b - start) for t, a, b in words if min(b, d["end"]) - max(a, start) >= 0.5 * (b - a)]      # as cutter._clip_words
     return read(ai.run_claude(cfg, prompt(d["title"], said, dur, at, d.get("thumb_words") or ()), image=img, raw=True))

@@ -877,7 +877,7 @@ def clean(cfg, store) -> None:
     """At the start of the watcher, before anything makes a story: what a kill left of one. """
     from . import vod           # it imports this module
     with vod._txn(cfg, write=False) as jobs:
-        if any(j.get("status") in vod.RUNNING and j.get("owner_pid") != os.getpid() and pu.pid_alive(j.get("owner_pid")) for j in jobs.values()):
+        if any(j.get("status") in vod.RUNNING and j.get("owner_pid") != os.getpid() and vod._pid_alive(j.get("owner_pid")) for j in jobs.values()):
             return              # `clipper vod --now` in another window can be making one
     for d in cfg.clips_dir.glob("*-story"):
         if d.name in _making:
@@ -936,7 +936,7 @@ def start(cfg, store, stop: threading.Event) -> None:
     def loop():
         try:
             clean(cfg, store)
-        except OSError as e:
+        except Exception as e:  # noqa: BLE001  (a locked database too: the stories of the whole run hang on this thread)
             log.warning("old story work was not removed: %s", e)
         while not stop.wait(60):
             try:

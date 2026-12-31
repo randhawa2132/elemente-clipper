@@ -750,8 +750,24 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("POST failed")
             self._err(500, DISK if getattr(e, "errno", None) in (errno.ENOSPC, errno.EDQUOT, errno.EROFS) else str(e))
 
-    def _do_language(self, clip, _payload):
+    def _typed(self, clip, payload) -> bool:
+        """What was typed in the card counts for every button that sends it. False = refused, and already answered."""
+        if all(payload.get(k, clip.get(k) or "") == (clip.get(k) or "") for k in ("title", "description")):
+            return True
+        try:
+            title, desc = _clean_text(payload, clip)
+        except ValueError as e:
+            self._err(400, str(e))
+            return False
+        if not save_text(self.store, clip["id"], title, desc):
+            self._err(409, review_accounts.BUSY)
+            return False
+        return True
+
+    def _do_language(self, clip, payload):
         """The user listened to a clip whose language was unclear, and it is right."""
+        if not self._typed(clip, payload):
+            return
         if not audience.confirm(self.store, clip["id"]):
             return self._err(409, "this clip has changed meanwhile")
         self._json({"ok": True})
@@ -1284,6 +1300,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(409, f"cannot restore a {clip['status']} clip")
         if not storage.clip_video(self.cfg, clip):
             return self._err(409, storage.no_video(self.cfg, clip))
+        if self.store.same_moment(clip["id"]):
+            return self._err(409, "This moment is already in another video that is posted or waits to be posted.")
+        if not self._typed(clip, payload):
+            return
         if not self.store.restore(clip["id"]):
             return self._err(409, "This clip changed just now. Try again.")
         self._json({"ok": True, "id": clip["id"], "status": "pending"})

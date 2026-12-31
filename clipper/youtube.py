@@ -57,6 +57,7 @@ class Unclear(RuntimeError):
 
 
 # answers of Google that only a new sign-in (or a new Google client file) can fix; anything else passes by itself
+UPLOAD_PAUSE_S = 5.0          # after a short fault in the middle of an upload, longer each time
 REJECTED = ("invalid_grant", "invalid_client", "unauthorized_client", "deleted_client", "disabled_client", "invalid_scope")
 
 
@@ -289,12 +290,13 @@ def build_body(cfg, clip: dict, acct: dict | None = None) -> dict:
     line = follow_line(cfg, clip, titles)
     desc = gameplay.add_credits(_clean_desc(desc), clip.get("ai_json"), 5000, lambda s: len(s.encode()),      # YouTube counts bytes
                                 first="" if line in desc else line)
+    plain = lambda s: re.sub(r"<3|[<>]", "", s)      # noqa: E731  (YouTube refuses a video with < or > in its title or description)
     lang = ay.get("default_language") or getattr(yt, "default_language", "en")
     spoken = ai.get("speech_lang") or lang
     if ai.get("title_lang"):            # the title as it is now, so an edited one counts too; Hinglish is Hindi for YouTube
         now_ = title_language(clip["title"], titles)
         lang = languages.OF_FORM.get(now_, lang)
-    return {"snippet": {"title": clip["title"][:100], "description": desc, "tags": tags,
+    return {"snippet": {"title": plain(clip["title"]).strip()[:100], "description": plain(desc), "tags": tags,
                         "categoryId": str(ay.get("category_id") or yt.category_id), "defaultLanguage": lang,
                         "defaultAudioLanguage": spoken},
             "status": {"privacyStatus": ay.get("privacy") or yt.privacy, "selfDeclaredMadeForKids": False}}
@@ -391,9 +393,16 @@ def upload_to(cfg, acct: dict, clip: dict, dry_run: bool = False) -> tuple[str, 
     media = MediaFileUpload(clip["path"], mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
     req = service.videos().insert(part="snippet,status", body=body, media_body=media)
     try:
-        resp = None
+        resp, faults = None, 0
         while resp is None:
-            _, resp = req.next_chunk()
+            try:
+                _, resp = req.next_chunk()
+            except (HttpError, OSError, httplib2.HttpLib2Error, HTTPException) as e:
+                faults += 1             # a short fault once the upload is open: the same upload is asked how far it came, so this can not make a second video
+                if not req.resumable_uri or faults > 3 or isinstance(e, HttpError) and e.resp.status < 500:
+                    raise
+                log.info("upload of %s: %s, it goes on", clip["id"], e.__class__.__name__)
+                time.sleep(UPLOAD_PAUSE_S * faults)
     except GoogleAuthError as e:               # the sign-in is refreshed inside the upload too
         if not any(w in str(e) for w in REJECTED) and req.resumable_uri:
             raise Unclear from e

@@ -228,8 +228,8 @@ class Store:
 
     def moments(self, key: str, job_id: str) -> list[dict]:
         """Clips of this streamer that a past-stream job must not make again: what this job made before, and what is kept."""
-        rows = self._run("SELECT id, status, error, spike_json, vod_job FROM clips WHERE stream_key=? AND "
-                         f"((vod_job=? AND status!='failed') OR {KEPT})", (key, job_id), "all")
+        rows = self._run("SELECT id, status, error, spike_json, vod_job FROM clips WHERE stream_key IN (?,?) AND "
+                         f"((vod_job=? AND status!='failed') OR status='pending' OR {KEPT})", (key, key.removeprefix("vod-"), job_id), "all")
         return [dict(r) for r in rows]
 
     def _changed(self, sql, args) -> bool:

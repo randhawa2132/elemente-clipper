@@ -442,7 +442,8 @@ def _runs(store, now: float, aud: str | None = None) -> list[dict]:
     rows = [r for r in every if r["read"] - r["at"] >= 0.9 * DAY]           # younger ones are not finished, but one of them can be the hit
     if len(rows) < WIN_N:
         return []
-    usual, out = statistics.median(r["views"] for r in rows), {}
+    clean = [r for r in rows if _json(r["features"]).get("clean")]         # else the old posts with the frozen start keep the usual so low that any good clip is a hit
+    usual, out = statistics.median(r["views"] for r in (clean if len(clean) >= RULE_N else rows)), {}
     for r in every:
         r["key"], f = str(r["k"] or "").removeprefix("vod-"), _json(r["features"])
         if now - r["at"] > RUN_S + 3 * DAY or r["views"] <= max(BIG, RUN_X * usual) or not isinstance(f.get("frozen"), (int, float)) or f["frozen"] > check.LONGEST_OPEN:
@@ -515,6 +516,11 @@ def opens_well(ai: dict) -> bool:
     """Only for clips with the same rank: does the first second show a face with open eyes, or a picture that moves? A tie rule, not a proven
     sign of success. Both facts are kept with each post, so the results page can compare them."""
     return bool(ai.get("on_face")) or ((ai.get("check") or {}).get("moves") or 0.0) >= LIVELY
+
+
+def clear(clip: dict) -> bool:
+    """The first tie rule: would a stranger understand it? On 162 posts such clips had a median of 150 views, the others 24: a good hint, no proof."""
+    return (_json(clip.get("brain")).get("clarity") or 0) >= 7
 
 
 def freshness(clip: dict, now: float) -> float:

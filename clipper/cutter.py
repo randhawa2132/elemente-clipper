@@ -478,9 +478,10 @@ def build_timeline(a: float, b: float, sess, det, spike_rel: float) -> list[dict
 
 
 def _clip_words(words, start: float, end: float):
+    """The words of the cut, in its own time. One that is mostly outside is the tail of the sentence before it (or the next one), no caption."""
     out = []
     for t, s, e in words:
-        if e < start + 0.02 or s > end:
+        if min(e, end) - max(s, start) < 0.5 * (e - s):
             continue
         out.append((t, max(0.0, s - start), min(end - start, e - start)))
     return out
@@ -577,6 +578,11 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
                 if not ctx["frames"]:
                     sheet = None
                 ctx["original_shown"] = bool(sheet and orig and thumbs.add_original(sheet, orig))
+            if chat:                    # speech to text may hear another name or game than the viewer typed
+                try:
+                    ctx["read_out"] = [(r["start"], r["text"]) for r in message.readings(chat, heard.get("raw") or words)]
+                except Exception as e:  # noqa: BLE001
+                    log.warning("no look for a Super Chat: %s", e)
             prompt = aimod.build_prompt(ctx, cfg)
             ta = time.time()
             try:
@@ -964,9 +970,11 @@ class Cutter(threading.Thread):
         for t in extra:
             t.start()
         self._work()
+        for t in extra:         # they end with the program: a moment that waits for its end needs a second to be written down
+            t.join()
 
     def _work(self):
-        while not self.stop_evt.is_set():
+        while not self.stop_evt.is_set() or not self.q.empty():        # at a stop the ones that wait are written down (process), else they are gone
             try:
                 job = self.q.get(timeout=0.5)
             except queue.Empty:
@@ -1063,6 +1071,9 @@ class Cutter(threading.Thread):
             text = json.dumps(job, default=str, ensure_ascii=False)          # before the cutter adds to ctx
             busy = json.dumps({**json.loads(text), "busy": os.getpid()}, ensure_ascii=False)
             C.write_text_atomic(cdir / "moment.json", busy)       # for mark_interrupted
+            if self.stop_evt.is_set():          # it waited for a free worker: made after the next start
+                self._park(cid, text, cat)
+                return
             ctx["ai_wait"] = True
             try:
                 analyse_and_render(cfg, self.store, cid, ctx, cat, a - segs[0][1], wlen,
