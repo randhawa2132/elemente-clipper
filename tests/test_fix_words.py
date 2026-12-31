@@ -181,3 +181,29 @@ def test_a_video_youtube_does_not_give_now_is_tried_again_three_times(job, where
 def test_only_what_can_pass_is_tried_again(job):
     assert job(ValueError("private video"), auto=True) == ("failed", 0) and job(ValueError("confirm you're not a bot"), auto=True) == ("failed", 3)
     assert job(RuntimeError("HTTP Error 503")) == ("failed", 0), "the user sees it and can start it again"
+
+
+def _checked_words(proposals, sentence, *more):
+    ws = [(w, i * 0.3, i * 0.3 + 0.25) for i, w in enumerate(sentence.split())]
+    known = {n: {"spellings": [n], "short": [], "heard": [], "kind": "creator"} for n in ("Total Gaming", "Techno Gamerz", "Amit Bhai", *more)}
+    ctx = {"display_name": "CarryMinati", "words": ws, "all_words": ws, "audience": {"titles": ["english", "hinglish", "hindi"]}}
+    return [t for t, _p in thumbs.words(proposals, "A title", ctx, known)]
+
+
+def test_an_everyday_word_from_the_name_of_a_channel_is_nobody():
+    said = "Gaming chair mein aur dard ho jayega bhai, tujhe sofe ki zarurat hai. bekaar hoti hai bhai gaming chair."
+    assert _checked_words(["SOFE KI *ZARURAT*", "*BEKAAR* HOTI HAI"], said) == ["SOFE KI *ZARURAT*", "*BEKAAR* HOTI HAI"]
+    assert _checked_words(["*BEKAAR* HOTI HAI"], "bekaar hoti hai suna hai Total Gaming ki chair.") == []        # the whole name is somebody
+
+
+def test_a_question_without_its_mark_gets_it_and_a_missing_not_is_still_refused():
+    assert _checked_words(["KISMAT KYUN *KHARAB*"], "bhai ye batao meri kismat kyun kharab hai?") == ["KISMAT KYUN *KHARAB*?"]
+    assert _checked_words(["itna bada *jump*"], "itna bada jump tu jhel nahi payega.") == []
+    assert _checked_words(["*chai* peeta hai"], "ye chai peeta hai kya pata.") == []           # "ye" is somebody here
+
+
+def test_the_check_of_the_words_is_quick_with_many_names():
+    import time
+    t = time.time()
+    _checked_words(["SOFE KI *ZARURAT*"] * 5, "ek do teen char paanch. " * 60, *(f"Creator Number{i}" for i in range(80)))
+    assert time.time() - t < 5

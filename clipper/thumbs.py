@@ -8,6 +8,7 @@ A clip never waits for or fails because of its thumbnail: make() returns None an
 """
 from __future__ import annotations
 
+import functools
 import colorsys
 import json
 import logging
@@ -489,6 +490,9 @@ ye yeh yah wo woh vo voh kya kyun kyu kyon kaise kaisa kaun kon kab kahan kaha h
 yaar bhai arre are isne usne kisne iska uska kiska isko usko kisko is us inka unka aisa waisa"""
 # only these may be added to what was said
 _ADD = "wait wow omg what why how kya kyun kyu kaise this these"
+# everyday words in the names of channels: alone they name nobody
+_PART = "game games gaming gamer gamers gamerz vlog vlogs video videos live stream official show play total technical op mr"
+_ASKS = frozenset("why how what who kyun kyu kyon kya kaise kaun kahan kab kitna kitne kitni क्यों क्या कैसे कौन कहाँ कहां कब कितना कितने कितनी".split())
 _WE = "i me my we us our you your main mai maine mera meri mere mujhe hum hamara humne tum tu tera teri tumhara aap hoon hun ho"
 _DROPS = {"es", "pt", "it", "ta", "te", "pa"}          # these leave "I" and "he" out: whether the words are about somebody cannot be seen
 # words for somebody else, as they are written, in every language we have (the last three Indian ones and Hindi script by how they begin)
@@ -546,12 +550,20 @@ def _closed(text: str, langs) -> bool:
                                                         for k in {"en", *langs, *(["hi"] if "pa" in langs else [])} for w in unicodedata.normalize("NFC", _CLOSED.get(k, "")).translate({0x93c: None, 0xa3c: None}).split())
 
 
+@functools.lru_cache(maxsize=8)
+def _known(people: str, free: frozenset) -> list[tuple[str, bool]]:
+    return [n for n in _marks(people) if n[0] not in free]
+
+
 def _third(text: str, people: str, langs) -> bool:
     """Is it about somebody: a name we know or a word like he, wo, ele?"""
     third = {x for k in {"en", "hi", *langs} for x in _THIRD.get(k, "").split()}
-    known = [n for n in _marks(people) if n[0] not in set(_keys(_FREE))]
+    free, part, said = set(_keys(_FREE)), set(_keys(_PART)), _marks(text)
+    known = _known(people, frozenset(free))            # "gaming" is nobody, "Total Gaming" is somebody
+    text = re.sub(r"\b(ye|yeh) (?=(batao|bataiye|dekho|suno)\b)", "", text, flags=re.I)         # "tell me this": no person
     return any(w in third or _THIRD_START.match(w) or "id" in langs and w.endswith("nya") for w in re.findall(r"[^\s*.,!?;:'\"\u2019\u201c\u201d-]+", text.lower())) or any(
-        _same(w, n) for w in _marks(text) for n in known)
+        _same(w, n) for w in said for n in known if n[0] not in part) or any(
+        _same(v, m) and _same(w, n) for v, w in zip(said, said[1:]) for m, n in zip(known, known[1:]))
 
 
 # Words that turn a sentence round or make it depend on something: a piece that leaves one out says what nobody said. By language, as they are written;
@@ -668,6 +680,8 @@ def _checked(raw, ctx: dict, known: dict, people: str, langs) -> str:
     why = ("empty" if not re.search(r"\w", bare) else "not 2 to 4 words" if not 2 <= len(bare.split()) <= 4 else "too small to read" if not readable(t) else
            "another language" if aud and not audience.text_ok(bare, aud["titles"]) else "a closed topic" if _closed(bare, langs) else
            "" if _spoken(bare, ctx.get("all_words") or inside, inside, people, langs) else "not said like that")
+    if why == "not said like that" and "?" not in t and _ASKS & {*bare.lower().split()} and _spoken(f"{bare}?", ctx.get("all_words") or inside, inside, people, langs):
+        return f"{t}?"                  # it reads as a question and it was one, only the mark is missing
     if why:
         log.info("thumbnail words %r not used: %s", raw, why)
         return ""

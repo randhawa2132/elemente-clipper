@@ -452,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
         now, stored = time.time(), storage.names(self.cfg, "saved")
         if status == "pending":
             acct = next((a for a in accounts.list(self.cfg, "youtube") if a.get("enabled", True)), None)
-            ranked = posting.queue(self.cfg, acct, self.store, now) if acct else [(c, 0, "") for c in reversed(self.store.list(status))]
+            ranked = posting.queue(self.cfg, acct, self.store, now) if acct else [(c, 0, "") for c in sorted(self.store.list(status), key=lambda c: (-(c["score"] or 0), -(c["created_wall"] or 0)))]
             pairs = [(c, _public(c, now, storage.video_state(self.cfg, c, stored), reason, i + 1)) for i, (c, _pr, reason) in enumerate(ranked)]
         else:
             rows = self.store.list(status)
