@@ -105,6 +105,8 @@ def test_a_measured_group_is_not_told_again_as_a_hint(cfg, monkeypatch):
     monkeypatch.setattr(levels, "view", lambda *a: [])
     text = trends._measured(cfg, None, "x")
     assert [text.count(w) for w in ("Zed", "Kim", "30 s and longer", "15 to 29 s", "under 15 s")] == [1] * 5 and "a hint" not in text
+    for s in (14.4, 14.6, 29.4, 29.6):
+        assert ("Length", growth._length(s)) in growth.groups({"seconds": round(s)}), "one clip, one group"
 
 
 def test_a_setting_saved_while_the_settings_are_read_is_used(monkeypatch):

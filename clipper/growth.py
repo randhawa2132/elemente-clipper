@@ -176,6 +176,7 @@ def _newest(store, aud: str | None) -> list[dict]:
 
 
 def _length(s: float) -> str:
+    s = round(s)            # as about() keeps it
     return "under 15 s" if s < 15 else "15 to 29 s" if s < 30 else "30 s and longer"
 
 

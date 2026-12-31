@@ -11,7 +11,7 @@ from clipper import ai, niches, trends
 from clipper import config as C
 
 SNAPSHOTS = sorted((Path(__file__).resolve().parent.parent / "data" / "trends" / "snapshots").glob("*.json"))
-OWN = "UCZLJradfwJFMccaECiRkKXw"
+OWN = "UCownChannelForTheTest00"
 
 
 @pytest.fixture
