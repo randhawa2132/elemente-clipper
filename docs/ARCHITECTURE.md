@@ -304,7 +304,7 @@ Past streams that start by themselves when clips run short (youtube.fill_from_pa
 
 New finished videos of the user's own streamers and of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any other. Those of the others have more rules: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down.
 
-351 lines. Uses: accounts, audience, config, fill, gameplay, growth, notify, platform_utils, sources, trends, vod. Used by: fill, growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
+364 lines. Uses: accounts, audience, config, fill, gameplay, growth, notify, platform_utils, sources, trends, vod. Used by: fill, growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
 
 ### `clipper/imports.py`
 

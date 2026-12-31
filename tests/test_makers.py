@@ -345,14 +345,8 @@ def mine(w, cfg, monkeypatch):
     found(cfg, w.now, (OTHER, ""))
     w.feeds.update({OWN: feed(w.now, "a", new=15e6), OTHER: feed(w.now, "o", new=90e6)})
     w.meta = {f"{v}xxxxxxxxx": {"channel_id": OWN, "handle": "Aa", "streamer": "Aa"} for v in ("a0", "c0")}
-    plain, w.asked = trends._fetch_feed, []
-
-    def fetch(row):
-        if not row["channel_id"]:               # as resolve_handle() does
-            w.asked.append(row["handle"])
-            row["channel_id"] = OWN
-        return plain(row)
-    monkeypatch.setattr(trends, "_fetch_feed", fetch)
+    w.asked = []
+    monkeypatch.setattr(trends, "resolve_handle", lambda h: w.asked.append(h) or OWN)
     w.rows = lambda: {r["channel_id"]: bool(r.get("own")) for r in makers.view(cfg, w.store)["rows"]}
     return w
 
@@ -391,6 +385,20 @@ def test_the_user_takes_an_own_streamer_off_and_adds_them_again(mine, cfg):
     C.write_json_atomic(trends._p(cfg, "seeded.json"), [*makers._seeded(cfg), "trendsetters"])          # as after a trend run
     trends.save_watchlist(cfg, [*trends.load_watchlist(cfg), {"channel_id": OWN, "handle": "Aa", "title": "Aa", "setter": True}])
     assert mine.rows()[OWN], "in the list again, with the rules of an own streamer"
+
+
+def test_a_streamer_who_was_taken_off_does_not_come_back_when_the_number_is_forgotten(mine, cfg, monkeypatch):
+    mine.look()
+    makers.remove(cfg, OWN)
+    finish(cfg)
+    makers.again(cfg, mine.store)
+    monkeypatch.setattr(trends, "resolve_handle", lambda h: 1 / 0)
+    mine.now += 60
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "o0", "YouTube does not answer: nothing of them, and the others go on"
+    finish(cfg)
+    monkeypatch.setattr(trends, "resolve_handle", lambda h: OWN)
+    mine.now += 60
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "b0" and OWN not in mine.rows()
 
 
 def test_clips_of_an_own_streamers_video_go_out_like_clips_of_their_streams(mine, cfg):

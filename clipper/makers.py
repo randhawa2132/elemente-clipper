@@ -74,6 +74,19 @@ def _own(cfg) -> list[dict]:
             for s in sources.parse_all(cfg) if s.platform == "youtube" and ("/@" in s.url or "/channel/" in s.url)]
 
 
+def _numbers(cfg, now: float) -> None:
+    """Look up the channel number of each own streamer once. Before that nobody knows if the user took this creator off."""
+    new = {}
+    for r in creators(cfg, now):
+        if not r["channel_id"]:
+            try:
+                new[r["handle"].lower()] = trends.resolve_handle(r["handle"])
+            except Exception as e:  # noqa: BLE001  (asked again with the next look)
+                log.info("no channel number of %s: %s", r["handle"], str(e)[:100])
+    if new:
+        _change(cfg, lambda mem: mem.setdefault("ids", {}).update(new))
+
+
 def guest(ai: dict) -> bool:
     """Is it a clip from a video of somebody the user does not follow? One of an own streamer counts like a clip of their streams."""
     return bool(ai.get("maker")) and not ai["maker"].get("own")
@@ -269,15 +282,15 @@ def look(cfg, store, now: float | None = None) -> str | None:
         free, known = room(jobs), {j.get("vid") for j in jobs.values()}
     if not free:
         return None
+    _numbers(cfg, now)
     mem, new, found = _mem(cfg), {}, []
-    seen, rows = mem.get("seen") or {}, [r for r in creators(cfg, now) if free(r)]
+    seen, rows = mem.get("seen") or {}, [r for r in creators(cfg, now) if r["channel_id"] and free(r)]
     key, bud = trends.api_key(cfg), trends.Budget(cfg, "creators")
     turn = bool(key) and now - float(mem.get("api_at") or 0) >= API_S
     got = trends._feeds([dict(r) for r in rows], bud, key if turn else "", {})
     missing = [r["title"] or r["handle"] for r, feed, _e in got if not feed]
 
     def write(mem):
-        mem["ids"] = {**(mem.get("ids") or {}), **{r["handle"].lower(): r["channel_id"] for r, _feed, _e in got if r.get("own") and r["channel_id"]}}
         if bud.used > bud.start_used:
             mem["api_at"] = now
         if not missing:
@@ -288,7 +301,7 @@ def look(cfg, store, now: float | None = None) -> str | None:
     if missing:
         log.info("no list of videos of %s%s", ", ".join(missing), "" if turn else " (the YouTube key is asked every 2 hours)" if key else " (no YouTube key)")
     for r, feed, _e in got:
-        if feed and free(r):                    # asked again: the number of an own streamer may be new
+        if feed:
             found += [(well, vid, r) for well, vid in _news(feed, {**seen, **dict.fromkeys(known)}, now)]
     hit, follow = None, growth.follows(store, now, audience.key(cfg))
     for _well, vid, r in sorted(found, key=lambda x: (x[2].get("key") not in follow, not x[2].get("own"), -x[0]))[:MAX_LOOKUPS]:
