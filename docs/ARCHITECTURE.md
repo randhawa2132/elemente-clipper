@@ -49,7 +49,7 @@ The commands, the settings and what every other file leans on.
 
 CLI: python -m clipper <command>.
 
-950 lines. Uses: accounts, brain, chat, config, crash, cutter, doctor, export, growth, instagram, janitor, message, niches, notify, platform_utils, posting, recorder, review, secrets, selftest, senses, setups, sources, spikes, store, story, streamset, trends, vod, vodchat, youtube. Used by: started directly. Tests that import it: test_doctor, test_fix_posting, test_models_cmd, test_pace, test_platform, test_review_31, test_workflow.
+950 lines. Uses: accounts, brain, chat, config, crash, cutter, doctor, export, growth, instagram, janitor, message, niches, notify, platform_utils, posting, recorder, review, secrets, selftest, senses, setups, sources, spikes, store, story, streamset, trends, vod, vodchat, youtube. Used by: started directly. Tests that import it: test_doctor, test_fix_last, test_fix_posting, test_models_cmd, test_pace, test_platform, test_review_31, test_workflow.
 
 ### `clipper/__init__.py`
 
@@ -275,7 +275,7 @@ Public API (used by the watcher, the review server and the CLI):
 
 </details>
 
-1712 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
+1711 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
 
 ### `clipper/vodchat.py`
 
@@ -941,7 +941,7 @@ Nothing here may stop a post: callers get an empty answer when something is wron
 
 </details>
 
-715 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
+719 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
 
 ### `clipper/levels.py`
 

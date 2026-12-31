@@ -1509,12 +1509,10 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
         try:
             story.from_vod(cfg, store, job["id"], vod_path, stamp_base + dl_start)
         except cutter.NoAnswer as e:
-            n = int(job.get("story_waits") or 0)        # a count of its own: the clips may have used up theirs
-            if n >= STORY_TRIES:                # the clips are made: a job does not fail for its story
+            if int(job.get("story_waits") or 0) >= STORY_TRIES:         # the clips are made: a job does not fail for its story
                 log.warning("%s: no story, the AI gave no answer: %s", job["id"], str(e)[:200])
             else:
-                ctl.set(story_waits=n + 1)
-                job["waits"] = n                # run_job counts on from here
+                e.count = "story_waits"         # a count of its own: the clips keep theirs
                 raise
     summary = {"job": job["id"], "url": meta["url"], "title": meta["title"], "streamer": display, "game": meta.get("game"),
                "range": [start, end], "download": dl["how"], "chat": chat_note, "candidates": n_by,
@@ -1568,11 +1566,12 @@ def run_job(cfg, store, job_id: str, stop: threading.Event | None = None, on_sto
         ctl.set(force=True, status="cancelled", stage="Cancelled", finished=time.time())
         log.info("%s: cancelled", job_id)
     except cutter.NoAnswer as e:            # clips that are made already stay, the next try goes on after them
-        n = int(job.get("waits") or 0)
+        count = getattr(e, "count", "waits")
+        n = int(job.get(count) or 0)
         log.warning("%s: no answer of the AI (try %d): %s", job_id, n + 1, str(e)[:200])
         if n < 8:
             ctl.set(force=True, status="queued", stage="Claude does not answer. Clipper tries again by itself.", progress=0.0, owner_pid=None,
-                    waits=n + 1, not_before=time.time() + min(4 * 3600.0, 1800.0 * 2 ** n))
+                    not_before=time.time() + min(4 * 3600.0, 1800.0 * 2 ** n), **{count: n + 1})
         else:
             ctl.set(force=True, status="failed", stage="Failed", error="Claude did not answer for a day.", finished=time.time())
     except Exception as e:  # noqa: BLE001

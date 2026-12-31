@@ -53,8 +53,8 @@ def _watch(args):
     from .recorder import kill_all_children
     from .sources import parse_all
     from .streamset import StreamSet
+    stamp = C.override_stamp()          # before the settings are read: what the user saves while Clipper starts is used too
     cfg = _cfg(args)
-    stamp = C.override_stamp()          # now, not when the loop below begins: what the user saves while Clipper starts is used too
     explicit = bool(getattr(args, "stream", None) or getattr(args, "channel", None))
     sources = _sources(cfg, args)
     if args.autopost:

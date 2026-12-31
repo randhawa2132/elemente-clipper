@@ -175,6 +175,10 @@ def _newest(store, aud: str | None) -> list[dict]:
         "GROUP BY r.video_id, r.clip_id ORDER BY p.posted_wall", (aud, aud), "all")]
 
 
+def _length(s: float) -> str:
+    return "under 15 s" if s < 15 else "15 to 29 s" if s < 30 else "30 s and longer"
+
+
 def standing(store, now: float | None = None, aud: str | None = None) -> dict:
     """Where the channel stands NOW, for the plan and the page, from the newest numbers of one setup:
     {"record": {title, name, views, id, clip_id, seconds, read} or None, "goal": 20% more than that, "run": the runaway hit (see runs) or None,
@@ -189,7 +193,7 @@ def standing(store, now: float | None = None, aud: str | None = None) -> dict:
     usual = statistics.median(r["views"] for r in rows) if rows else None
     for r in rows:
         s = r["seconds"] or 0
-        for kind, value in (("streamer", r["name"]), ("theme", r.get("theme")), ("length", "under 15 s" if s < 15 else "15 to 30 s" if s < 30 else "over 30 s")):
+        for kind, value in (("streamer", r["name"]), ("theme", r.get("theme")), ("length", _length(s))):
             if value:
                 by[kind, str(value)].append(r["views"])
     groups = [{"kind": k, "value": v, "n": len(x), "views": round(statistics.median(x)), "x": round(statistics.median(x) / max(1.0, usual), 1)} for (k, v), x in by.items() if len(x) >= GROUP_N]
@@ -215,7 +219,7 @@ def about(c: dict, ai: dict, at: float) -> dict:
 def groups(f: dict) -> list[tuple[str, str]]:
     """The kinds of clip this one belongs to, in the words of the page."""
     s, h, loud = f.get("seconds") or 0, f.get("hour"), f.get("loud") or []
-    out = [("Streamer", f.get("streamer")), ("Length", "under 15 s" if s < 15 else "15 to 29 s" if s < 30 else "30 s and longer"), ("Title", f.get("title")),
+    out = [("Streamer", f.get("streamer")), ("Length", _length(s)), ("Title", f.get("title")),
            ("Title language", f.get("language")), ("Posted (UTC)", "" if h is None else hours(h // 4)), ("Gameplay", ", ".join(f.get("gameplay") or [])), ("In the gameplay", ", ".join(MOMENTS.get(w, w) for w in f.get("moment") or [])),
            ("Event", "an event" if f.get("event") else "no event"),
            ("First picture", "" if f.get("frozen") is None else "stands still" if f["frozen"] > 0.3 else "moves at once"),

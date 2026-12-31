@@ -2364,15 +2364,15 @@ def _measured(cfg, store, aud: str, own=()) -> str:
         from . import growth, insights, levels
         hit = _hit(cfg, store, aud, own)[0]
         out = [f"- OUR BIGGEST HIT, one example and not a rule: {hit}"] if hit else []
-        known = growth.worked(store, aud)           # best first
-        known = known if len(known) <= 12 else known[:6] + known[-6:]
+        worked = growth.worked(store, aud)          # best first
+        known = worked if len(worked) <= 12 else worked[:6] + worked[-6:]
         out += [f"- {g['kind']}, {clean(g['value'], 60)}: usually {g['views']} views, x{g['x']} of all ({g['n']} posts)" for g in known]
         st = growth.standing(store, time.time(), aud)
         if st["n"]:
             out.append(f"- WHERE WE STAND NOW: a post of ours usually has {st['usual']} views ({st['n']} posts{', from before a repaired fault: their start stood still' if st['old'] else ''})." + (f" Next goal: {st['goal']} views, our record and 20% more." if st["goal"] else ""))
         # groups of posts that began with a still picture say nothing about a length, a theme or a streamer
         out += [f"- a hint from few posts, no proof: {g['kind']}, {clean(g['value'], 60)}: usually {g['views']} views, x{g['x']} of our usual ({g['n']} posts)" for g in ([] if st["old"] else st["groups"])
-                if (g["x"] >= 1.2 or g["x"] <= 0.8) and (g["kind"], g["value"]) not in {(k["kind"], k["value"]) for k in known}][:12]
+                if (g["x"] >= 1.2 or g["x"] <= 0.8) and (g["kind"], g["value"]) not in {(k["kind"].lower(), k["value"]) for k in worked}][:12]
         if lost := insights.losses(cfg, store, aud)["text"]:
             first, *more = [clean(ln, 500) for ln in lost.splitlines()]
             out += [f"- WHERE OUR CLIPS LOSE VIEWERS, measured on our own clips: {first}", *("  " + ln for ln in more)]

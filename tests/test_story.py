@@ -663,6 +663,8 @@ def test_left_over_work_goes_at_the_start(cfg, store, monkeypatch):
     from clipper import vod
     with vod._txn(cfg) as jobs:             # `clipper vod --now` in another window
         jobs["j"] = {"id": "j", "status": "rendering", "owner_pid": os.getppid()}
+    monkeypatch.setattr(vod, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(story, "_stop", story._stop)        # start() puts its own there
     story.clean(cfg, store)
     assert (cfg.clips_dir / "a-story").exists()
     with vod._txn(cfg) as jobs:

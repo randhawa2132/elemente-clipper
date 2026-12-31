@@ -529,6 +529,8 @@ def test_the_story_of_a_past_stream_waits_for_the_ai_but_not_for_ever(cfg, past,
     job = vod.get_job(cfg, j)
     assert job["status"] == "done" and len(told) == min(down, vod.STORY_TRIES) + 1
     assert {c["id"] for c in store.list("pending")} == set(ids) and "2 clips" in job["stage"]
+    with vod._txn(cfg) as jobs:
+        assert jobs[j]["waits"] == used, "the tries of the story are not tries of the clips"
 
 
 def test_a_word_that_is_mostly_outside_the_cut_is_no_caption(cfg, tmp_path, monkeypatch):
@@ -540,3 +542,7 @@ def test_a_word_that_is_mostly_outside_the_cut_is_no_caption(cfg, tmp_path, monk
     monkeypatch.setattr(second.ai, "run_claude", lambda c, prompt, **k: asked.append(prompt) or {})
     second.look(cfg, tmp_path / "x.mp4", 0.0, {"title": "t", "start": 1.0, "end": 6.0}, words, tmp_path, "")
     assert "mere" in asked[0] and "sofa" not in asked[0] and "do." not in asked[0]
+    words.append(("gaya", 5.4, 6.2))
+    monkeypatch.setattr(second, "prompt", lambda title, said, *a: said)
+    second.look(cfg, tmp_path / "x.mp4", 0.0, {"title": "t", "start": 1.0, "end": 6.0}, words, tmp_path, "")
+    assert asked[1] == cutter._clip_words(words, 1.0, 6.0) and asked[1][-1][2] == 5.0, "no word ends after the last picture"

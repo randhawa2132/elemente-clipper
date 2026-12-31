@@ -92,6 +92,35 @@ def test_the_plan_hears_what_does_worst(cfg, monkeypatch):
     assert all(g in text for g in ("g00", "g05", "g14", "g19")) and "g08" not in text
 
 
+def test_a_measured_group_is_not_told_again_as_a_hint(cfg, monkeypatch):
+    """The two lists had other names for the same streamer and length: the plan read both, with two different numbers."""
+    now = time.time()
+    rows = [{"age": 48, "at": now - 5 * 86400, "read": now, "clean": True, "views": v, "seconds": s, "name": n, "streamer": n, "title": "t", "clip_id": "c", "video_id": "v"}
+            for n, s, v in [("Zed", 40, 100), ("Kim", 10, 10), ("Lee", 20, 55)] for _ in range(16)]
+    for name in ("results", "_newest"):
+        monkeypatch.setattr(growth, name, lambda *a, **k: rows)
+    monkeypatch.setattr(growth, "runs", lambda *a, **k: [])
+    monkeypatch.setattr(trends, "_hit", lambda *a: ("", {}))
+    monkeypatch.setattr(insights, "losses", lambda *a: {"text": ""})
+    monkeypatch.setattr(levels, "view", lambda *a: [])
+    text = trends._measured(cfg, None, "x")
+    assert [text.count(w) for w in ("Zed", "Kim", "30 s and longer", "15 to 29 s", "under 15 s")] == [1] * 5 and "a hint" not in text
+
+
+def test_a_setting_saved_while_the_settings_are_read_is_used(monkeypatch):
+    from clipper import __main__ as main
+    order = []
+
+    def read(args):
+        order.append("read")
+        raise KeyboardInterrupt
+    monkeypatch.setattr(main.C, "override_stamp", lambda: order.append("stamp"))
+    monkeypatch.setattr(main, "_cfg", read)
+    with pytest.raises(KeyboardInterrupt):
+        main._watch(None)
+    assert order == ["stamp", "read"]
+
+
 def test_the_research_can_be_switched_on_while_clipper_runs(cfg, monkeypatch):
     """It was only started when the switch was on at the start of the program."""
     ran, stop = [], threading.Event()
@@ -221,6 +250,7 @@ def test_a_locked_database_at_the_start_does_not_end_the_stories(cfg, monkeypatc
         raise sqlite3.OperationalError("database is locked")
     monkeypatch.setattr(story, "clean", locked)
     monkeypatch.setattr(story, "tick", lambda *a: looks.append(1) or stop.set())
+    monkeypatch.setattr(story, "_stop", story._stop)        # start() puts its own there: a set one would end the stories of every test after this one
     story.start(cfg, None, stop)
     for _ in range(200):
         if looks:

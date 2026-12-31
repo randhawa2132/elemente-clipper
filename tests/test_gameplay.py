@@ -416,13 +416,14 @@ def test_a_past_stream_goes_first_and_the_download_resumes(cfg, store, stick, yt
     assert go(cfg, store)["id"] == g and len(uses(store)) == 2
 
 
-def test_queue_order_and_lists(cfg, store, stick):
+def test_queue_order_and_lists(cfg, store, stick, monkeypatch):
     g = add(cfg, store)
     v = vod.submit(cfg, "https://www.twitch.tv/videos/123456")
     assert [j["id"] for j in vod.list_jobs(cfg)] == [v] and [j["id"] for j in vod.list_jobs(cfg, "gameplay")] == [g]
     assert vod._claim_next(cfg) == v
     with vod._txn(cfg) as jobs:                                                  # the command line runs a past stream right now
         jobs[v]["owner_pid"] = os.getppid()
+    monkeypatch.setattr(vod, "_pid_alive", lambda pid: True)
     assert vod._claim_next(cfg) is None
     assert gameplay.view(cfg, store)["jobs"][0]["stage"].startswith("Waits for: ")
 
