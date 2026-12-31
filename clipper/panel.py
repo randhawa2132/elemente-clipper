@@ -637,10 +637,10 @@ const turning=new Set();
 function renderStreams(){
  const f=($("#st-filter").value||"").toLowerCase().trim(),B=$("#st-body"),act=document.activeElement,at=act?.closest?.("#st-body tr"),old=new Map([...B.rows].map(r=>[r.dataset.key,r])),T=document.createElement("tbody");
  const rows=streams.filter(s=>!f||(s.name+" "+s.url+" "+s.key).toLowerCase().includes(f));
- // a row with changes that are not saved keeps its fields; all the rest shows at once what the server says
+ // a row with changes that are not saved, or with the cursor in it, keeps its fields until then; all the rest shows at once what the server says
  const want=rows.map(s=>{const o=old.get(s.key),h=rowHtml(s);if(o&&o.h===h)return o;T.innerHTML=h;const n=T.rows[0];n.h=h;
   if(!o||!o.classList.contains("dirty")&&!(o===at&&act.matches("select,[type=text],[type=number]")))return n;
-  for(const q of ["[data-l=Watch]","[data-l=Now]",".sc-why"])o.querySelector(q).replaceWith(n.querySelector(q));o.classList.toggle("off",!s.enabled);o.h=h;return o});
+  for(const q of ["[data-l=Watch]","[data-l=Now]",".sc-why"])o.querySelector(q).replaceWith(n.querySelector(q));o.classList.toggle("off",!s.enabled);return o});
  if(!want.length){T.innerHTML=`<tr><td colspan="11" class="help">${f?"No streamer matches.":"No streamers yet. Add the first one above."}</td></tr>`;want.push(T.rows[0])}
  for(const r of old.values())if(!want.includes(r))r.remove();
  want.forEach((r,i)=>{if(B.rows[i]!==r)B.insertBefore(r,B.rows[i]||null)});

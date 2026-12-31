@@ -587,18 +587,18 @@ def channel_url(meta: dict) -> str:
 
 def configured_source(cfg, meta: dict):
     """A sources.Source for the VOD's channel, carrying lang / detect overrides / star / display name when the
-    channel is one of the configured streams."""
+    channel is one of the configured streams. Then its key is the one of the live clips too, also for a channel that was added by its number."""
     cands = [channel_url(meta)]
     if meta["platform"] == "youtube" and meta.get("channel_id"):
         cands.append(f"https://www.youtube.com/channel/{meta['channel_id']}")
-    first = None
+    mine, first = {s.key for s in srcmod.parse_all(cfg)}, None
     for u in cands:
         try:
             src = srcmod.with_stream_opts(cfg, srcmod.parse_source(u, cfg.names))
         except ValueError:
             continue
         first = first or src
-        if src.detect_overrides or src.lang != "en" or src.star or src.name_hint or src.niche:
+        if src.key in mine or src.name_hint:
             return src
     return first
 
@@ -1283,7 +1283,7 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
     display = job.get("name") or srcmod.derive_display_name(src, meta.get("streamer") or "")
     lang = (job.get("lang") or (src.lang if src else "en") or "en").lower()
     handle = srcmod._safe(meta.get("handle") or meta.get("streamer") or "unknown")
-    key = f"vod-{meta['platform']}-{handle}"
+    key = f"vod-{src.key}" if src else f"vod-{meta['platform']}-{handle}"
     dcfg = srcmod.detect_cfg(cfg, src) if src else cfg.detect
     max_clips = int(job.get("max_clips") or max(3, min(20, round(span / 600))))
     ctl.set(title=meta["title"], streamer=display, duration=dur_total, game=meta.get("game"),

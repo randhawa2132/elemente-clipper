@@ -139,6 +139,20 @@ def test_a_stream_that_has_just_ended_is_tried_again_until_youtube_has_it(cfg, p
     assert vod._claim_next(cfg) == j and "streamlink not found" in vod.run_job(cfg, store, j)["error"], "a program that is missing does not come by waiting"
 
 
+@pytest.mark.parametrize("opts", [{}, {"lang": "hi"}])
+def test_a_channel_added_by_its_number_is_one_streamer_live_and_in_past_streams(cfg, past, monkeypatch, opts):
+    """Its live clips had another key than its past streams: the same moment could come twice, and the limits for one streamer counted apart."""
+    number, store, made = "UC" + "x" * 22, Store(cfg.db_path), []
+    url = f"https://www.youtube.com/channel/{number}"
+    j, _ids = past([300.0])
+    meta = vod.resolve_meta({})
+    monkeypatch.setattr(vod, "resolve_meta", lambda info: {**meta, "channel_id": number})
+    monkeypatch.setattr(cutter, "analyse_and_render", lambda cfg, store, cid, c, *a: made.append((c["key"], c["lang"])) or {"status": "rejected", "score": 1, "title": "t"})
+    cfg.streams, cfg.stream_opts = [url], {url: opts}
+    assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "done"
+    assert made == [(f"vod-{vod.srcmod.parse_all(cfg)[0].key}", opts.get("lang", "en"))]
+
+
 def test_the_page_counts_the_clips_of_a_past_stream(cfg, past, monkeypatch):
     """31 December: it said "0/8 clips" for a quarter of an hour, while six were made."""
     store, seen = Store(cfg.db_path), []
