@@ -1509,9 +1509,12 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
         try:
             story.from_vod(cfg, store, job["id"], vod_path, stamp_base + dl_start)
         except cutter.NoAnswer as e:
-            if int(job.get("waits") or 0) >= STORY_TRIES:       # the clips are made: a job does not fail for its story
+            n = int(job.get("story_waits") or 0)        # a count of its own: the clips may have used up theirs
+            if n >= STORY_TRIES:                # the clips are made: a job does not fail for its story
                 log.warning("%s: no story, the AI gave no answer: %s", job["id"], str(e)[:200])
             else:
+                ctl.set(story_waits=n + 1)
+                job["waits"] = n                # run_job counts on from here
                 raise
     summary = {"job": job["id"], "url": meta["url"], "title": meta["title"], "streamer": display, "game": meta.get("game"),
                "range": [start, end], "download": dl["how"], "chat": chat_note, "candidates": n_by,

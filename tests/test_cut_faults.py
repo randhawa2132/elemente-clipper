@@ -503,10 +503,12 @@ def test_a_download_is_not_called_damaged_when_the_memory_is_full(cfg, tmp_path,
     assert re.search(r"pu\.killed\(r\.returncode\):\s+raise TryLater\(NO_MEMORY\)", Path(stock.__file__).read_text())
 
 
-@pytest.mark.parametrize("down", [2, 99])
-def test_the_story_of_a_past_stream_waits_for_the_ai_but_not_for_ever(cfg, past, monkeypatch, down):
+@pytest.mark.parametrize("down, used", [(2, 0), (99, 0), (2, 8), (99, 8)])          # used: tries that the clips needed before
+def test_the_story_of_a_past_stream_waits_for_the_ai_but_not_for_ever(cfg, past, monkeypatch, down, used):
     store, told = Store(cfg.db_path), []
     j, ids = past([120.0, 300.0])
+    with vod._txn(cfg) as jobs:
+        jobs[j]["waits"] = used
 
     def make(cfg, store, cid, c, *a):
         store.add_clip(cid, c["key"], "x", "", "t", "", c["spike"], stream_key=c["key"])
