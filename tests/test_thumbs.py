@@ -419,6 +419,12 @@ def test_a_face_that_leans_out_of_the_webcam_loses(tmp_path, monkeypatch):
     assert picked([a, b], ((450, 154, 80, 100), 1.0), (inside, 0.12)) == (1, True), "26 % is cut: however strong, the face with eyes is taken"
     assert picked([a, b], ((352, 200, 80, 100), 0.5), (inside, 0.12)) == (1, True), "half of it is beside the webcam"
     assert picked([a, b], ((440, 130, 140, 155), 1.0), ((440, 185, 140, 155), 0.12)) == (1, True), "a face that fills the webcam, as on 31 December"
+    pair = ((450, 160, 80, 100), 0.3), (inside, 0.2)
+    assert picked([a, b], *pair) == (1, True), "20 % is cut: a little more expression does not make up for it"
+    edges = False
+    assert picked([a, b], *pair) == (0, True), "without edges the stronger reaction wins"
+    cam[:], edges = [0.1, 0.1, 0.7, 0.4], True          # a webcam as wide as the finder allows
+    assert picked([a], ((160, 0, 80, 90), 0.44)) == (0, False)
     cam[:], edges = [0.6, 0.5, 0.13, 0.28], False       # 83 x 101: no webcam but the place of a face that moves
     assert picked([a, b], ((384, 150, 80, 100), 1.0), ((384, 185, 80, 100), 0.12)) == (0, True)
     assert picked([a, b], ((384, 150, 80, 74), 1.0), ((384, 185, 80, 100), 0.12)) == (0, True)

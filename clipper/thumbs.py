@@ -344,7 +344,7 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, 
                 spot = im.crop((round(x), round(y), round(x + w), round(y + h)))
                 if not _usable(face, im) or moving and h < 0.15 * im.height or _cut_off(face, im) or _looks_down(face) or _soft(spot):
                     continue
-                if (out := _outside(face["box"], cam, im.size) if edges else 0.0) < NO_EYES:
+                if (out := _outside(face["box"], cam, im.size) if edges and cam else 0.0) < NO_EYES:
                     rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t), out, im])
         if rows:
             break
@@ -396,10 +396,9 @@ def _cut_off(face: dict, im: Image.Image) -> bool:
 def _outside(face, box, size) -> float:
     """The part of the face that lies beyond an edge of the webcam `box`: somebody leans out of the picture."""
     x, y, w, h = face
-    edge = _webcam(box, (x + w / 2, y + h / 2, 0, 0), size)
-    if not edge:
+    x0, y0, x1, y1 = box[0] * size[0], box[1] * size[1], (box[0] + box[2]) * size[0], (box[1] + box[3]) * size[1]
+    if not (x0 <= x + w / 2 <= x1 and y0 <= y + h / 2 <= y1):
         return 0.0
-    x0, y0, x1, y1 = edge
     return max(0.0, (x0 - x) / w, (x + w - x1) / w, (y0 - y) / h, (y + h - y1) / h)
 
 

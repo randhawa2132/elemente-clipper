@@ -261,9 +261,9 @@ HTML = r"""
   <label class="chk"><input type="checkbox" id="v-fill"> Let Clipper cut past streams by itself</label>
   <div class="help">Only for a YouTube account on Auto with fewer than 3 clips ready. At most 2 streams a day from your own list, up to 3 hours and 8 clips of each. Streams that were already clipped live are left out.</div>
   <div class="csave"><button data-save="fill" type="button">Save</button><span class="cmsg" id="m-fill" role="status"></span></div></div>
- <div class="sub"><h3>New videos of big creators</h3>
-  <label class="chk"><input type="checkbox" id="v-makers"> Let Clipper cut new videos of big creators who do not stream</label>
-  <div class="help">When a new video of one of them does well, Clipper makes up to 3 clips of it: at most 2 videos and 2 posts a day. The first post of a day goes ahead of the usual clips of your streamers, but behind big moments and the next part of a story. The second one only goes out when no clip of a stream is ready. Always with the creator's name and a link to the video. When YouTube takes one down, blocks or refuses it, that account posts no more of them until you start it again.</div>
+ <div class="sub"><h3>New videos of your streamers and of big creators</h3>
+  <label class="chk"><input type="checkbox" id="v-makers"> Let Clipper cut new videos by itself</label>
+  <div class="help">Your own streamers: when a new video on their YouTube channel does well, Clipper makes up to 5 clips of it, one video a day of each. They go out like the clips of their streams. Big creators who do not stream: up to 3 clips of a video, at most 2 videos and 2 posts a day. The first post of a day goes ahead of the usual clips of your streamers, but behind big moments and the next part of a story. The second one only goes out when no clip of a stream is ready. Always with the creator's name and a link to the video. When YouTube takes one down, blocks or refuses it, that account posts no more of them until you start it again.</div>
   <div class="csave"><button data-save="makers" type="button">Save</button><span class="cmsg" id="m-makers" role="status"></span></div>
   <div class="err" id="mk-stop" hidden></div>
   <div class="help" id="mk-quiet" role="status" hidden></div>
@@ -706,7 +706,7 @@ function jobHtml(x){const id=x.id||x.job_id||"",st=String(x.status||"queued").to
 function renderMakers(m){if(!m)return;
  $("#mk-quiet").hidden=!m.quiet;$("#mk-quiet").textContent=m.quiet||"";
  $("#mk-stop").hidden=!m.stopped.length;$("#mk-stop").innerHTML=m.stopped.length?`${m.stopped.map(esc).join(" ")} Look in YouTube Studio, under Content. <button class="cbtn sec" type="button" data-again>Start again</button>`:"";
- $("#mk-list").innerHTML=m.rows.map(r=>`<div class="conn-row"><b>${esc(r.title||r.handle)}</b><span>${r.auto?"Found by Clipper for your viewers":"In your list"}</span> <button class="cbtn dng" type="button" data-mk="${esc(r.channel_id)}" aria-label="Remove ${esc(r.title||r.handle)}">Remove</button></div>`).join("")||`<div class="help">No creators yet.</div>`}
+ $("#mk-list").innerHTML=m.rows.map(r=>`<div class="conn-row"><b>${esc(r.title||r.handle)}</b><span>${r.own?"One of your streamers":r.auto?"Found by Clipper for your viewers":"In your list"}</span> <button class="cbtn dng" type="button" data-mk="${esc(r.channel_id)}" aria-label="Remove ${esc(r.title||r.handle)}">Remove</button></div>`).join("")||`<div class="help">No creators yet.</div>`}
 $("#mk-list").onclick=async e=>{const b=e.target.closest("[data-mk]");if(!b||!confirm("Remove this creator? Clipper takes no more of their videos."))return;b.disabled=true;
  try{renderMakers((await post("/api/makers",{remove:b.dataset.mk})).makers)}catch(err){msg("#mk-msg",err.message,"bad");b.disabled=false}};
 $("#mk-stop").onclick=async e=>{if(!e.target.closest("[data-again]"))return;try{renderMakers((await post("/api/makers",{again:true})).makers)}catch(err){msg("#mk-msg",err.message,"bad")}};

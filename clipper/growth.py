@@ -505,7 +505,7 @@ def hot(clip: dict, now: float, follow: dict) -> bool:
     """Goes out ahead of the others, also in the quiet hours: a fresh live moment of a starred streamer at an event or outside, an event of
     the last 24 hours from a past stream, or anything new of a streamer who is winning."""
     age = now - (clip.get("created_wall") or 0)
-    if _json(clip.get("ai_json")).get("maker"):         # a video of a big creator never goes before a big moment of a stream
+    if (m := _json(clip.get("ai_json")).get("maker")) and not m.get("own"):         # a video of a big creator never goes before a big moment of a stream
         return False
     if clip.get("origin") != "tiktok" and (f := follow.get(str(clip.get("stream_key") or clip.get("channel") or "").removeprefix("vod-"))):
         at = float(_json(clip.get("ai_json")).get("at") or 0) if f.get("run") and clip.get("origin") == "vod" else 0

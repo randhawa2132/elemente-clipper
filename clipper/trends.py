@@ -600,7 +600,7 @@ class BudgetExceeded(Exception):
 RUN_UNITS = 1000                        # a second try with less than this finds too few winners for a plan (a full run takes about 2,900)
 SEARCH_LIMIT = 80                       # searches a day for everything together (YouTube allows 100)
 # (units, searches) a day of everything but the radar, so nobody can use up another's part
-PURPOSES = {"gameplay": (1500, 14), "streamers": (800, 6), "streamer-add": (400, 8), "audience": (3500, 30), "results": (300, 0), "creators": (200, 0)}
+PURPOSES = {"gameplay": (1500, 14), "streamers": (800, 6), "streamer-add": (400, 8), "audience": (3500, 30), "results": (300, 0), "creators": (300, 0)}
 _PACIFIC = "America/Los_Angeles"        # YouTube counts its days there
 
 

@@ -212,7 +212,7 @@ per_streamer_daily_cap = 8       # live and past streams of one streamer count t
 max_age_hours = 48               # older pending clips are skipped by autopost
 new_choice = false               # rank clips by the results of your own posts; the page "Results" says when it has proved itself
 fill_from_past = true            # when clips run short on an Auto account: cut past streams of your streamers, at most 2 a day
-big_creators = true              # cut new videos of big creators who do not stream: at most 2 videos and 2 posts a day
+big_creators = true              # cut new videos of your own streamers, and of big creators who do not stream (of those at most 2 videos and 2 posts a day)
 category_id = "20"
 default_language = "en"
 # Fallback text, only used when the AI pass is off or fails:

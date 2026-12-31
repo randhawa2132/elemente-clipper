@@ -1,4 +1,4 @@
-"""New videos of big creators (makers.py): fake YouTube, fake clock, no downloads."""
+"""New videos of own streamers and of big creators (makers.py): fake YouTube, fake clock, no downloads."""
 from __future__ import annotations
 
 import json
@@ -332,6 +332,79 @@ def test_waiting_clips_of_creators_do_not_keep_past_streams_away(w, cfg):
     for _ in range(4):
         w.clip("youtube-a", score=9)
     assert not makers.fill._short(cfg, w.store, w.now)
+
+
+# ---------------------------------------------------------------- new videos of the user's own streamers
+OWN = "UC" + "a" * 22
+
+
+@pytest.fixture
+def mine(w, cfg, monkeypatch):
+    """The user follows @Aa, who has a new finished video. Another creator does much better."""
+    cfg.streams[:] = ["https://www.youtube.com/@Aa", "https://www.twitch.tv/cc"]
+    found(cfg, w.now, (OTHER, ""))
+    w.feeds.update({OWN: feed(w.now, "a", new=15e6), OTHER: feed(w.now, "o", new=90e6)})
+    w.meta = {f"{v}xxxxxxxxx": {"channel_id": OWN, "handle": "Aa", "streamer": "Aa"} for v in ("a0", "c0")}
+    plain, w.asked = trends._fetch_feed, []
+
+    def fetch(row):
+        if not row["channel_id"]:               # as resolve_handle() does
+            w.asked.append(row["handle"])
+            row["channel_id"] = OWN
+        return plain(row)
+    monkeypatch.setattr(trends, "_fetch_feed", fetch)
+    w.rows = lambda: {r["channel_id"]: bool(r.get("own")) for r in makers.view(cfg, w.store)["rows"]}
+    return w
+
+
+def test_a_new_video_of_an_own_streamer_goes_first_and_takes_no_place_of_the_others(mine, cfg):
+    w = mine
+    assert OWN not in w.rows()
+    w.look()
+    j = w.jobs()[0]
+    assert (j["vid"][:2], j["max_clips"], j["maker"]) == ("a0", makers.OWN_CLIPS, True) and w.rows() == {BEAST: False, OTHER: False, OWN: True}
+    finish(cfg)
+    w.feeds[OWN] = feed(w.now, "c", new=99e6)
+    for want in ("o0", "b0"):
+        w.now += 60
+        assert w.look() and w.jobs()[0]["vid"][:2] == want, "one video a day of each"
+        finish(cfg)
+    w.now += 60
+    assert not w.look()
+    w.now += DAY - 60
+    assert w.look() and w.jobs()[0]["vid"][:2] == "c0" and w.asked == ["Aa"], "its number is asked for once"
+
+
+def test_the_streamer_of_a_running_hit_comes_before_the_others(mine, cfg, monkeypatch):
+    cfg.streams.append("https://www.youtube.com/channel/" + BEAST)
+    mine.feeds[BEAST] = feed(mine.now, new=99e6)
+    monkeypatch.setattr(growth, "follows", lambda *a: {"youtube-aa": {"run": True}})
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "a0"
+
+
+def test_the_user_takes_an_own_streamer_off_and_adds_them_again(mine, cfg):
+    mine.look()
+    makers.remove(cfg, OWN)
+    assert OWN not in mine.rows() and mine.jobs()[0]["status"] == "cancelled"
+    mine.now += 60
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "o0"
+    C.write_json_atomic(trends._p(cfg, "seeded.json"), [*makers._seeded(cfg), "trendsetters"])          # as after a trend run
+    trends.save_watchlist(cfg, [*trends.load_watchlist(cfg), {"channel_id": OWN, "handle": "Aa", "title": "Aa", "setter": True}])
+    assert mine.rows()[OWN], "in the list again, with the rules of an own streamer"
+
+
+def test_clips_of_an_own_streamers_video_go_out_like_clips_of_their_streams(mine, cfg):
+    w = mine
+    own = [w.clip("vod-youtube-aa", origin="vod", score=7, maker={"id": OWN, "vid": "a0", "name": "Aa", "own": True}) for _ in range(3)]
+    others = [maker(w, score=9), maker(w, "b1", score=8.5), maker(w, "o0", OTHER, "Other", score=8)]
+    assert not makers.fill._short(cfg, w.store, w.now), "they count as ready, so no past stream is needed"
+    c = w.store.get(own[0])
+    assert growth.hot(c, w.now, {"youtube-aa": {"run": True}}) and not growth.hot(w.store.get(others[0]), w.now, {"youtube-mrbeast": {"run": True}})
+    w.run(0.9)
+    sent = [i for _t, i in w.sent]
+    assert {*own} < {*sent} and len({*sent} & {*others}) == 2, "three of one video in a day, and still two of the others"
+    makers.stop(cfg, w.acct(), {"id": OWN, "vid": "a0", "name": "Aa"}, "removed")
+    assert "YouTube removed" in w.why(w.clip("vod-youtube-aa", origin="vod", maker={"id": OWN, "vid": "c0", "name": "Aa", "own": True}))
 
 
 def captions(monkeypatch, segs, lang="hi"):

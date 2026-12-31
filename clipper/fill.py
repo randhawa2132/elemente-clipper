@@ -7,7 +7,7 @@ import logging
 import subprocess
 import time
 
-from . import accounts, audience, config as C, growth, posting, sources, vod
+from . import accounts, audience, config as C, growth, makers, posting, sources, vod
 from .platform_utils import popen_kwargs
 
 log = logging.getLogger("clipper.fill")
@@ -70,7 +70,7 @@ def _short(cfg, store, now: float) -> list[dict]:
     for a in _takers(cfg):
         if posting.can_try(cfg, a, now) \
                 and store.posts_since(a["id"], now - DAY, True) < posting.cap_today(a, store, now) \
-                and sum(not posting._ai(c).get("maker") for c, _p in posting.rank(cfg, a, store, now)) < posting.FEW and len(posting.held_back(cfg, a, store, now)) < posting.FEW:
+                and sum(not makers.guest(posting._ai(c)) for c, _p in posting.rank(cfg, a, store, now)) < posting.FEW and len(posting.held_back(cfg, a, store, now)) < posting.FEW:
             out.append(a)
     return out
 

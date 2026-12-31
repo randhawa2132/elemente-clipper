@@ -514,7 +514,7 @@ def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, 
         return (1, -(c.get("created_wall") or 0)) if newest and streamer_key(c) in run else (2, 0)
     # between equals first the one that opens with a face or movement, then the clip that drew these hours, so that a good hour can be told
     # from a good streamer; then the newest
-    big = {c["id"] for c, _p, _why in out if _ai(c).get("maker")}
+    big = {c["id"] for c, _p, _why in out if makers.guest(_ai(c))}
     lead = max(((p, c["id"]) for c, p, why in out if c["id"] in big and not why), default=(0, ""))[1] if big and makers.turn(store, acct["id"], now) else ""
     out.sort(key=lambda t: (t[0]["id"] in big and t[0]["id"] != lead, t[0]["id"] not in due or bool(t[2]), t[0]["id"] not in top, t[0]["id"] not in look, t[0]["id"] != lead, turn(t[0]), t[0]["id"] in last, t[0]["id"] not in ahead, -t[1], not growth.clear(t[0]), not growth.opens_well(_ai(t[0])), growth.drawn(t[0]["id"]) != growth.block(now), -(t[0].get("created_wall") or 0)))
     return out
@@ -1186,7 +1186,7 @@ class AccountWorker(threading.Thread):
             spare = early(acct, store, now)
             ready = [r for r in rank(cfg, acct, store, now) if (auto or wanted(r[0], acct["id"])) and (not first or spare(r[0]) and (growth.urgent(r[0], now, follow) or run and streamer_key(r[0]) not in run) or part and series.promised(store, r[0], acct["id"]))]
             ready = [r for r in ready if not store.same_moment(r[0]["id"])]           # claim_auto refuses it, and then nothing would go out
-            big = [c["id"] for c, _p in ready if _ai(c).get("maker")]          # one a day has its turn (queue), the others only take the places that nothing else wants
+            big = [c["id"] for c, _p in ready if makers.guest(_ai(c))]          # one a day has its turn (queue), the others only take the places that nothing else wants
             ready = [r for r in ready if r[0]["id"] not in big[makers.turn(store, acct["id"], now):]] or ready
             if first and not ready:
                 self._publish_state()

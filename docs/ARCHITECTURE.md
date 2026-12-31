@@ -183,7 +183,7 @@ One recorder, one chat reader and one detector for each streamer.
 
 Stream sources: URL parsing, live metadata (game / title / display name), SEO keyword matching.
 
-413 lines. Uses: config, niches, platform_utils. Used by: __main__, ai, config, cutter, fill, kickchat, names, posting, review, scout, streamset, vod, vodchat, youtube, ytchat, ytproxy. Tests that import it: test_fix_making, test_gameplay.
+413 lines. Uses: config, niches, platform_utils. Used by: __main__, ai, config, cutter, fill, kickchat, makers, names, posting, review, scout, streamset, vod, vodchat, youtube, ytchat, ytproxy. Tests that import it: test_fix_making, test_gameplay.
 
 ### `clipper/streamset.py`
 
@@ -298,13 +298,13 @@ audio-only detection. Slow work is split into time slices fetched in parallel (t
 
 Past streams that start by themselves when clips run short (youtube.fill_from_past). The queue worker calls idle(); it adds one ordinary past-stream job, and its clips go through the same judge and the same posting rules as any other.
 
-235 lines. Uses: accounts, audience, config, growth, platform_utils, posting, sources, vod. Used by: makers, posting, review, review_accounts, vod. Tests that import it: test_fill, test_fix_making, test_methods.
+235 lines. Uses: accounts, audience, config, growth, makers, platform_utils, posting, sources, vod. Used by: makers, posting, review, review_accounts, vod. Tests that import it: test_fill, test_fix_making, test_methods.
 
 ### `clipper/makers.py`
 
-New videos of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any other. On top of that: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down.
+New finished videos of the user's own streamers and of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any other. Those of the others have more rules: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down.
 
-332 lines. Uses: accounts, audience, config, fill, gameplay, notify, platform_utils, trends, vod. Used by: growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
+351 lines. Uses: accounts, audience, config, fill, gameplay, growth, notify, platform_utils, sources, trends, vod. Used by: fill, growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
 
 ### `clipper/imports.py`
 
@@ -549,7 +549,7 @@ A clip never waits for or fails because of its thumbnail: make() returns None an
 
 </details>
 
-793 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
+792 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
 
 ### `clipper/message.py`
 
@@ -941,7 +941,7 @@ Nothing here may stop a post: callers get an empty answer when something is wron
 
 </details>
 
-729 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
+729 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, makers, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
 
 ### `clipper/levels.py`
 
@@ -1109,7 +1109,7 @@ No test needs a key, the internet or a real account, and none posts anything. Yo
 | `test_layout.py` | The split layout: graph text, real short renders, gameplay loudness, fallbacks, one render at a time. |
 | `test_levels.py` | What Clipper does when a week misses the goal: one change at a time, measured on clips over 48 hours, taken back when it did not help. |
 | `test_look.py` | The look of the page: one name, one logo, nothing from other sites, readable colours, and a settings list without lost sections. |
-| `test_makers.py` | New videos of big creators (makers.py): fake YouTube, fake clock, no downloads. |
+| `test_makers.py` | New videos of own streamers and of big creators (makers.py): fake YouTube, fake clock, no downloads. |
 | `test_message.py` | The Super Chat card: which message is read, what is never shown, where the card stands, and both kinds of clips by turns. |
 | `test_methods.py` | The most replayed curve of YouTube, a start without a filler word, whole sentences, and the second look at the finished clip. |
 | `test_models_cmd.py` | `python -m clipper models`: hash check, skip when present, atomic rename, non-zero exit on mismatch (fake downloads). |
