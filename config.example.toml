@@ -1,0 +1,229 @@
+# Streams are normally added in the app: open the review page, Settings > Streams (no file editing needed).
+# You can also list them here. Twitch / YouTube / Kick get chat + audio detection; other streamlink sites get audio-only.
+# YouTube: @handle, @handle/live, /channel/<id>, /c/<name> or a watch?v= link all work.
+# (The old `channels = ["twitch_login"]` list still works and is added to this list.)
+# An entry can also be an inline table with per-stream settings (name, lang, min_messages, sigma, ratio, ...).
+# Examples (remove the leading # to use one):
+streams = [
+  # "https://www.twitch.tv/some_streamer",
+  # "https://www.youtube.com/@SomeChannel/live",
+  # { url = "https://kick.com/some_streamer", name = "Some Streamer", lang = "en", min_messages = 25 },
+]
+
+# Optional display names (URL or handle -> name used in titles). Otherwise taken from platform metadata.
+[names]
+# "https://www.youtube.com/@IShowSpeed" = "IShowSpeed"
+
+[record]
+quality = "1080p60,1080p,720p60,best"
+low_latency = true               # twitch only
+segment_seconds = 10
+keep_hours = 2                   # prune old segments not needed by pending cuts
+
+[chat]
+# Kick's realtime layer is looked up live (web.kick.com realtime endpoint, currently Centrifugo).
+# The legacy Pusher keys below are only a last resort; kick.com's JS bundle no longer contains one.
+kick_pusher_keys = ["32cbd69e4b950bf97679", "eb1d5f283081a78b932c"]
+kick_pusher_cluster = "us2"
+
+[detect]
+discovery_minutes = 12           # calm GTA stream: sample a 'first look' window this often (0 = off)
+bucket_seconds = 5               # finer than v1
+baseline_buckets = 60            # 5 min rolling baseline
+warmup_buckets = 12
+min_messages = 10                # per 5 s bucket floor (huge chats: raise)
+sigma = 2.5                      # count >= mean + sigma*std (2.5 = launch week, more moments)
+ratio = 2.0                      # count >= ratio*median
+per_user_cap = 2                 # max messages counted per user per bucket (anti spam)
+cooldown_seconds = 90
+min_unique_ratio = 0.5           # unique chatters / messages in the spike bucket (anti-spam)
+audio = true
+audio_sigma = 3.5                # loudness z-score that alone can trigger on no-chat platforms
+audio_boost = 1.5                # audio z >= this adds weight to a chat spike
+ignore_users = ["nightbot", "streamelements", "moobot", "fossabot", "wizebot", "streamlabs", "soundalerts", "sery_bot"]
+
+[clip]
+# Look: the streamer on the top 40%, gameplay on the bottom 60%, captions on the border. Without gameplay: full height.
+min_seconds = 8
+max_seconds = 90                 # configurable up to 180
+context_before = 75              # seconds of recording before the spike sent to analysis
+context_after = 45
+encoder = "auto"                 # video encoder: auto | videotoolbox | nvenc | qsv | amf | libx264.
+                                 # auto = VideoToolbox on a Mac; on Windows / Linux the first working one of NVENC (NVIDIA), QSV (Intel),
+                                 # AMF (AMD), else libx264. A render that fails on the hardware encoder is retried with libx264.
+video_bitrate = "8M"             # hardware encoders only (libx264 uses a quality target)
+workers = 3                      # clips processed in parallel (each waits for the reaction to finish recording)
+
+[captions]
+enabled = true
+whisper_bin = "whisper-cli"
+model = "~/.cache/hyperframes/whisper/models/ggml-small.en.bin"
+model_multilingual = "~/.cache/hyperframes/whisper/models/ggml-small.bin"  # for lang != "en" streams
+hindi = "hinglish"               # Hindi speech: hinglish (Latin letters) | hindi (Hindi script) | english
+translate = true                 # other non-English speech -> English captions with local whisper (false = original language)
+words_per_chunk = 3
+font = ""                        # "" = the bundled heavy font (assets/fonts/ArchivoBlack-Regular.ttf, works on every OS); or a path to any .ttf / .otf.
+                                 # On Windows write paths with forward slashes, e.g. "C:/Windows/Fonts/ariblk.ttf"
+font_size = 64                   # captions sit on the border between the two videos (36 to 96)
+
+[ai]
+launch_mode = true               # new game: first looks (places, cars, apps, mechanics) count as postable; set false after launch weeks
+frames = true                    # send a frame contact sheet (1 frame / 10 s) so Claude can SEE the moment
+frame_every_seconds = 10
+enabled = true
+cli = "~/.local/bin/claude"      # Claude Code CLI, run headless: claude -p (if this path does not exist, `claude` on PATH is used)
+model = "sonnet"                 # Claude Code model alias (used when the Claude Code CLI is the backend)
+backend = "auto"                 # auto = Anthropic API key if one is saved in Settings > AI (or ANTHROPIC_API_KEY is set), else Claude Code | cli | api
+api_model = "claude-opus-5-5"    # model for the API backend (claude-opus-5-5, claude-sonnet-5-5 or claude-haiku-5-5)
+playbook_file = "playbook.md"      # editable "what is working now" text inserted into the AI prompt (relative to the project root)
+timeout_seconds = 120
+min_score = 4                    # below this the clip is stored as rejected (kept on disk for review)
+title_language = "auto"           # set by Settings, Your viewers; a value written here does not count
+
+[niche]
+# Niche packs (niches/<id>/pack.toml): indian-gaming, gaming, gta6, irl, podcast, events, custom. A pack holds the AI examples and themes,
+# title keyword and hashtags, caption rules, playbook and trend-research queries for one kind of clipping.
+# default = the pack of your viewers. Settings, Your viewers, sets it.
+# Per stream: niche = "podcast" in `streams`, or the Niche dropdown on the Streams / Past streams panels (Auto = by category).
+# Your own packs go in data/niches/<id>/pack.toml (a pack with a built-in id overrides it).
+default = "indian-gaming"
+
+[senses]
+# Attention brain, stage 1 (clipper/senses.py): free local signals (sound events such as laughter and screams, face reactions,
+# motion and cuts, speech pace) merged with chat and loudness into one attention curve. They feed the AI judge a per-second
+# SENSES timeline, pick the burst of frames around the peak, and (for past streams) add "attention peak" candidates.
+# Needs mediapipe + the two models in models/ (clipper.senses.ensure_models() downloads and verifies them); without them the clipper logs one warning
+# and carries on with motion, speech, chat and loudness only.
+enabled = true
+window_budget = "full"           # per candidate window: full = sound + faces + motion + speech, audio = sound only (+ speech/chat/loudness), off = only chat/loudness/speech
+vod_budget = "full"              # whole-video scan for past stream jobs: full | audio | off
+live_sound = true                # live streams: classify the newest audio and trigger on laughter / screams / cheers well above that stream's own baseline
+live_sound_every = 10            # seconds between live sound checks per stream
+faces_fps = 2.0                  # face reading frames per second (low = cheaper)
+models_dir = "models"            # folder of face_landmarker.task and yamnet.tflite (relative to the project)
+
+[watermark]
+# Burned-in text watermark, applied when a clip is POSTED (clipper/watermark.py), per account; the master clip.mp4 stays clean.
+# Text order: the account's own text, then its platform's text, then its handle, then the default text, then its name.
+enabled = false
+text = ""                        # default text for accounts without their own (empty = use the account handle)
+youtube_text = ""       # used on every YouTube channel that has no text of its own
+instagram_text = ""     # used on every Instagram account that has no text of its own
+style = "drift"                  # drift = slow wander through the middle band | center | low
+opacity = 0.25                   # 0.1 to 0.6
+size = "medium"                  # small | medium | large
+
+[seo]
+# Optional hand-written keyword entries (first match wins; they win over the packs' own [seo] keywords):
+# [[seo.games]]
+# match = "(?i)some game regex"
+# keyword = "Some Game"
+# hashtags = ["#SomeGame"]
+# tags = ["Some Game", "Some Game clips"]
+# The GTA 6 keyword, hashtags and tags now live in niches/gta6/pack.toml.
+
+[audio]
+loudnorm = true                  # normalise every clip to about -14 LUFS so quiet and loud streams sound the same
+
+[gameplay]
+volume = 0.10                    # sound of the gameplay half: 0.10 = 10%, the streamer stays at full volume (0 to 0.5)
+auto_find = true                 # look for portrait Creative Commons gameplay once a day and add it to the library
+find_days = "daily"              # daily | tue_fri | wed_sat
+find_at = "21:00"                # server time; pick an hour when few of your streamers are live
+
+[story]
+per_day = 5                      # videos joined from 2 or 3 moments of one stream that belong together, at most this many in
+                                 # 24 hours (5 is the most). Most streams have none. 0 = off
+
+[storage]
+usb_mount = ""                   # folder where the USB drive is mounted. Posted and rejected videos move to its clipper/ folder
+                                 # after 10 minutes. "" or no drive: they stay in data/clips and fill this disk.
+                                 # Do not change or respell this path later: the saved videos are found by it
+min_free_gb = 50                 # stop moving when the drive has less free space than this (never under 5)
+
+[instagram]
+# Defaults for new Instagram accounts; each account's own settings are in Settings > Accounts on the review page.
+# The token is pasted on the Accounts page (it goes to the OS keychain); the token_file below still works as an import.
+# Posting Reels through Instagram's official API (Instagram API with Instagram login). Setup: see docs/SETUP_INSTAGRAM.md.
+enabled = true
+username = ""                    # which linked Instagram account to post to (empty = the first one)
+token_file = "instagram_token.txt"          # you paste the token here yourself; never share it in chat
+token_store = "data/instagram_token.json"   # the clipper keeps the refreshed token here (never printed)
+api_version = "v27.0"
+autopost = false                 # true = post automatically within the limits below; false = only Post to IG buttons / commands
+max_posts_per_day = 4
+min_minutes_between_posts = 120
+max_minutes_between_posts = 240
+quiet_hours = "02:00-08:00"
+quiet_tz = "America/New_York"
+min_score_autopost = 7
+per_streamer_daily_cap = 2
+max_age_hours = 18               # do not autopost clips older than this
+share_to_feed = true
+
+[scout]
+enabled = true                   # Clipper chooses streamers that fit by itself (8 in all at most) and takes out weak ones
+
+[notify]
+# Desktop notifications (macOS Notification Centre, Windows toast, Linux notify-send). Everything is also written to data/logs/clipper.log.
+enabled = true
+# run = started/stopped, clip = clip ready, review = held (no AI title), uploaded, upload_failed,
+# ai = Claude down/back, login = an account must be reconnected, hourly = summary, live = streamer went live (noisy)
+# trends_updated = the daily trend radar rewrote or proposed the playbook, trends_failed = the radar run failed
+events = ["run", "clip", "review", "uploaded", "upload_failed", "ai", "login", "hourly", "trends_updated", "trends_failed"]
+tz = ""                           # your time zone for times in messages, like America/Edmonton; empty = the computer's own
+min_score = 6                    # only notify "clip ready" at or above this score
+sound = "Glass"
+sound_events = ["uploaded", "upload_failed", "ai", "login"]
+
+[trends]
+# Trend radar: once a day it reads what Shorts are winning right now (YouTube channel RSS feeds of a watchlist of
+# clip channels, plus optional YouTube Data API search) and how our own Shorts did, then has Claude rewrite playbook.md.
+# Everything is visible in the review page: Settings > Trends. CLI: python -m clipper trends --list
+enabled = true
+run_at = "08:00"                 # local time of the daily run (the watcher must be running)
+mode = "auto"                    # auto = write playbook.md (old one is backed up first); review = save a proposal to approve in Settings > Trends
+lookback_days = 7                # only Shorts published within this many days count
+top_n = 30                       # winners sent to Claude
+max_watchlist = 80               # cap on watched channels (discovered ones with the weakest results drop first)
+api_daily_budget = 3000          # YouTube Data API units the radar may spend per local day (free quota is 10,000; use a SEPARATE Google Cloud project)
+planner = "ai"                   # ai = Claude writes the day's searches from yesterday's winners; seeds = only search_queries plus words from past winners
+max_queries = 16                 # searches per niche per day (each Shorts search costs 100 units, so the budget caps the real number)
+discover_min_views = 50000       # a searched Short this big (and on topic) adds its channel to the watchlist
+api_key_file = "youtube_api_key.txt"   # optional YouTube Data API v3 key, one line, kept in the project folder (never paste it in chat)
+own_channel_id = ""               # our channel id (UC...): its Shorts are compared with the winners (empty = skip that comparison)
+
+[youtube]
+# These are the DEFAULTS for new YouTube accounts (and what the first start copies into data/accounts.json).
+# Each account's own mode, limits and criteria live in Settings > Accounts on the review page.
+autopost = false
+privacy = "public"               # private | unlisted | public
+max_uploads_per_day = 20         # channel-health cap; API allows ~100 uploads/day in the Video Uploads bucket
+# Look human, not like a bot: random spacing and a nightly pause.
+min_minutes_between_posts = 25   # gaps spread the daily cap over the posting hours (+-40% random, shorter when behind),
+max_minutes_between_posts = 85   # clamped to this range
+quiet_hours = "02:00-06:00"      # no posting in this window (night in India); "" to disable
+quiet_tz = "Asia/Kolkata"
+ramp_caps = []                   # slow start: daily cap in week 1, week 2, then after; [] = no ramp
+ramp_start = ""                  # "YYYY-MM-DD"; empty = counted from the first upload
+autopost_heuristic = false       # clips without an AI title (Claude down) wait for review, never auto-post
+min_score_autopost = 5           # autopost only clips scored at least this, best first; under 5 is never posted by itself
+per_streamer_daily_cap = 8       # live and past streams of one streamer count together
+max_age_hours = 48               # older pending clips are skipped by autopost
+new_choice = false               # rank clips by the results of your own posts; the page "Results" says when it has proved itself
+fill_from_past = true            # when clips run short on an Auto account: cut past streams of your streamers, at most 2 a day
+big_creators = true              # cut new videos of big creators who do not stream: at most 2 videos and 2 posts a day
+category_id = "20"
+default_language = "en"
+# Fallback text, only used when the AI pass is off or fails:
+title_template = "{kw_prefix}{streamer} {hook}"
+description_template = "{streamer} {hook} in {game_phrase}.\n{kw} clips from {streamer}'s live stream.\n\n{hashtags}"
+mention_channels = true          # @handle of the streamer, and of the creator a clip is about, in the description (false = plain names)
+# tags = ["extra", "tags"]          # optional extra fallback tags (the niche pack's own [seo] tags are used otherwise)
+client_secret = "client_secret.json"
+token = "data/youtube_token.json"
+
+[security]
+# Where passwords and tokens are kept. They never go in a project file and are never shown on the page.
+keyring_service = "operator-clipper"   # name of the entries in the OS keychain (macOS Keychain / Windows Credential Manager)
+secret_backend = "auto"              # auto = OS keychain when available, else files in data/secrets; keychain | file

@@ -1,0 +1,133 @@
+# Indian gaming streamers (Hindi / Hinglish) plus IShowSpeed. Extends gaming and lists only what differs.
+
+[pack]
+id = "indian-gaming"
+name = "Indian gaming streamers"
+description = "Hindi and Hinglish gaming streamers (CarryMinati, Mythpat, GamerFleet, S8UL, BGMI players) and IShowSpeed."
+extends = "gaming"
+
+# Who the Shorts are for. "also" = they accept this language too (IShowSpeed). unheard = "post": clips whose language nobody
+# could hear (no speech, no transcript) are posted as before; new setups hold them.
+[audience]
+country = "IN"
+region = ""
+audio = "hi"
+also = ["en"]
+text = "hinglish"
+likes = ["gaming", "irl"]
+tz = "Asia/Kolkata"
+unheard = "post"
+
+[clip]
+min_seconds = 8
+max_seconds = 60              # an IRL clip; a game clip at most 45, see what_counts
+target = "as long as the moment needs and no longer"
+
+[ai]
+# Both kinds of stream, like the setups that Clipper builds for gaming and IRL. The words come from the packs gaming and irl.
+what_counts = "In gaming clips (at most 45 seconds): a streamer reaction that is genuinely big (screaming, losing it laughing, speechless, rage), a fail or a win that chat explodes at, a clever or lucky play, a funny game bug or physics moment, a first look at something new, or a story beat with real feeling. In IRL clips: an interaction with a stranger that goes somewhere (awkward, funny, wholesome or heated), a sudden event nearby, a local reacting to the streamer, a bit that lands, or a clear moment of chaos. A walk with nothing happening is never postable."
+frames_hint = "in a game: location, vehicles, characters, menus, cutscenes, and what chat is reacting to when nobody speaks; in an IRL stream: where the streamer is, who is around, strangers' faces and reactions, signs, crowds and anything unusual in the street"
+skip_list = "raids, giveaways, sub trains, ads, BRB or starting-soon screens, walking with no event, tech issues, dead air, a private address or phone number, hateful content, chat spam unrelated to the stream content"
+banger = '''a clip people would send to friends: a genuinely shocked or explosive streamer reaction
+(screaming, jumping up, speechless, losing it laughing), chat going crazy at that exact moment, a jaw-dropping reveal, a huge fail or win,
+or in an IRL stream a stranger's priceless reaction, a stunt or dare that works, an awkward moment so big the streamer freezes, or something truly unexpected happening in public.'''
+themes = ["fail", "funny", "bug", "npc", "realism", "reveal", "rage", "wholesome", "skill", "story", "car", "chaos", "awkward", "stranger", "stunt", "scary", "other"]
+# <...> are placeholders on purpose: with real names in the examples the AI copies them.
+title_examples = [
+  '''Hinglish: "<streamer> ne <creator> ki nakal utaar di 😂", "<streamer> ko last circle mein kisne maara?"''',
+  '''English: "<streamer> reacts to <creator>'s oldest video", "<streamer> vs <streamer>, last circle", a real quote with the name: "<streamer>: <words really said>"''',
+  '''Hindi script: "<streamer> ने आख़िरी गोली से मैच जीत लिया"''',
+]
+social_caption_example = "me explaining to mummy why the game can't be paused 😭"
+description_example = "<streamer> has one bullet left against a full squad in BGMI and still goes for the push. The whole team is shouting at him to wait."
+name_examples = ["Carry", "Mythpat", "Fleet", "MortaL", "Payal", "Speed"]
+event_examples = ["clutch", "last_circle", "rage_quit", "parody", "collab", "prank_call", "donation", "beat_game", "met_fan", "got_lost", "food_challenge", "police_stop"]
+language_audience = "Indian viewers who read Hinglish, English and Hindi"
+# The title languages this audience reads, with the shares to start from (saved winners, Dec 20 to 28). After the first
+# trend run the shares come from data/playbooks/indian-gaming.titles.json
+title_mix = { english = 80, hinglish = 10, hindi = 10 }
+# Advice that only the clips of one streamer get, by the name in [names]. It stands here and not in playbook.md, because the
+# trend radar rewrites that file every day and shows it to the clips of everybody.
+tips_from = "FOR THIS STREAMER (seen on 31 December in the best Shorts of three other channels; an observation, not proof):"
+
+[ai.tips]
+IShowSpeed = [
+  "Look for help, kindness, a friend who travels along (Jamal, Rudy, Kai), or a first time with a food, a dance or a thing of the country.",
+  'The title tells the whole event with a person and a verb, like "Speed rushed to help <friend>" or "<friend> taught Speed a dance". Name the friend only when the clip says or shows the name.',
+  "The clip shows how it ends: did it work, what did the other person do.",
+]
+
+[seo]
+general_tags = ["indiangaming", "gaming", "streamer", "funnymoments", "funny", "gamer", "memes", "irl", "irlstream"]
+
+[export]
+instagram_hashtags = ["#indiangaming", "#gamingclips", "#bgmi", "#streamer"]
+
+[research]
+topic_keywords = ["bgmi", "battlegrounds mobile india"]
+match_in = "title"            # "title" = title and channel name only: some channels list every big name in every description
+seed_queries = [
+  "carryislive funny moments", "mythpat live funny", "gamerfleet funny moments", "techno gamerz live", "s8ul funny moments",
+  "bgmi funny moments", "jonathan gaming bgmi", "payal gaming live", "arpit bala live", "mortal live funny",
+  "ishowspeed live funny", "ishowspeed india",
+]
+# clip channels found in the saved trend data, Dec 20 to 28
+seed_handles = [
+  "ethanitic_yt", "technohighlights1", "ujjwalxfan", "trdplazzz004", "s8ulvibe", "esportswale_uk", "sagarislive29", "sahadog-i9s",
+  "9ubmonarch", "no1xclutch", "stuart__0004", "topnotchbgmi02", "esports_hub_01", "esportshub_004", "sungesports", "dexa-n9o",
+  "nitishgamingff12", "flimtumedit", "datraxxfann", "scoutfrnd_page", "Skyftbl77", "streamclipdropz", "vyroclipssw",
+  "speedyrankclipz-m7z",
+]
+chart_categories = ["gaming"]
+regions = ["IN"]
+
+# Names: correct spelling = { kind, spellings, heard, short, handle, channel_id }. See clipper/names.py.
+#   kind       streamer = also a topic word for the trend radar; creator, show, game = only used for titles and descriptions
+#   spellings  how people write it; these are searched for, so never put a common word here (carry, speed, scout, mortal, fleet)
+#   heard      how speech recognition gets it wrong (sound-alikes only, never a joke name); only trusted when the stream is about that name
+#   short      everyday name: enough in a title, never searched for, never enough for an @handle
+#   short_heard  how speech recognition gets the everyday name wrong: only corrected when the clip is about them, proves nothing
+#   clues      words that only come up when it is this show: with one of them, a misheard form in the stream title counts too ("BIG BOSS")
+#   lang       the language they speak, when it is not the audience's own: "en" = a title in English also when nobody is heard in the clip
+# handle + channel_id were read by the YouTube API (saved trend data). Leave both out when you are not sure.
+# Your own entries go in data/names.json and win over these.
+[names]
+"CarryMinati" = { kind = "streamer", spellings = ["carryminati", "carry minati", "carryislive", "कैरी मिनाटी", "कैरीमिनाटी"], heard = ["kerry minati", "kerry minaj", "carry minaati", "carry minetti"], short = ["carry", "कैरी"], short_heard = ["kerry"], handle = "CarryisLive", channel_id = "UC0IWRLai-BAwci_e9MylNGw" }
+"Mythpat" = { kind = "streamer", spellings = ["mythpat", "मिथपैट"], heard = ["mith pat", "myth pat", "meet pat"], handle = "Mythpat", channel_id = "UCx6F-rETGiz7xf_vkMmX2yQ" }
+"GamerFleet" = { kind = "streamer", spellings = ["gamerfleet", "gamer fleet", "गेमरफ्लीट"], heard = ["gamer flit", "game fleet"], short = ["fleet", "फ्लीट"], handle = "gamerfleet", channel_id = "UCWxcAUWjF3B_S6fFLqOh7Rw" }
+"MortaL" = { kind = "streamer", spellings = ["soulmortal", "soul mortal", "mortalyt", "सोल मॉर्टल"], short = ["mortal", "मॉर्टल"], handle = "MortaLyt", channel_id = "UC7Q7pl0z0MrdayvmAnchlJQ" }
+"Scout" = { kind = "streamer", spellings = ["scoutop", "scout op", "स्काउट ओपी"], short = ["scout", "स्काउट"], handle = "officialscoutop", channel_id = "UCYxMATvBqKQx7utYcYK3waA" }
+"Jonathan" = { kind = "streamer", spellings = ["jonathan gaming", "jonathangaming", "जोनाथन गेमिंग"], short = ["jonathan", "जोनाथन"], handle = "jonathangamingyt", channel_id = "UCNoiWmvkDUL0q-6ECxNFH0Q" }
+"Techno Gamerz" = { kind = "streamer", spellings = ["techno gamerz", "टेक्नो गेमर्ज़"], heard = ["techno gamers", "techno gamer"], short = ["ujjwal", "उज्ज्वल"], handle = "TechnoGamerzOfficial", channel_id = "UCX8pnu3DYUnx8qy8V_c6oHg" }
+"Payal Gaming" = { kind = "streamer", spellings = ["payal gaming", "पायल गेमिंग"], short = ["payal", "पायल"], handle = "PAYALGAMING", channel_id = "UCwA3yPBSbZpwse6Q0aA2LPg" }
+"Arpit Bala" = { kind = "streamer", spellings = ["arpit bala", "arpitbaala", "अर्पित बाला"], heard = ["arpit wala", "arpit baala"], short = ["arpit", "अर्पित"], handle = "arpitbaala", channel_id = "UCsDWHhhHhsBqSGm_v4I0qVQ" }
+"IShowSpeed" = { kind = "streamer", spellings = ["ishowspeed", "आईशोस्पीड"], heard = ["i show speed", "eye show speed"], short = ["speed", "स्पीड"], handle = "IShowSpeed", channel_id = "UCWsDFcIhY2DBi3GB5uykGXA", lang = "en" }
+"S8UL" = { kind = "streamer", spellings = ["s8ul", "एस8यूएल"], handle = "S8ULGG", channel_id = "UCrK1EhsLO4LtXoTaYGgiWVA" }
+"Snax" = { kind = "streamer", spellings = ["snax gaming", "स्नैक्स गेमिंग"], short = ["snax", "स्नैक्स"], handle = "snaxgaming", channel_id = "UCQfBN7Ut5TiZJAhMo_Rgfyw" }
+"Dynamo Gaming" = { kind = "streamer", spellings = ["dynamo gaming", "डायनमो गेमिंग"], short = ["dynamo", "डायनमो"], handle = "DynamoGaming", channel_id = "UCqNH56x9g4QYVpzmWTzqVYg" }
+"Total Gaming" = { kind = "streamer", spellings = ["total gaming", "ajju bhai", "टोटल गेमिंग", "अज्जू भाई"], short = ["ajju", "अज्जू"], handle = "TotalGaming093", channel_id = "UC5c9VlYTSvBSCaoMu_GI6gQ" }
+"Gyan Gaming" = { kind = "streamer", spellings = ["gyan gaming", "ज्ञान गेमिंग"], handle = "GyanGaming", channel_id = "UChXi_PlJkRMPYFQBOJ3MpxA" }
+"Raistar" = { kind = "streamer", spellings = ["raistar", "रायस्टार"], handle = "RaiStar", channel_id = "UCa5bEOuQIbztuPnIsKbOYXQ" }
+"Samay Raina" = { kind = "streamer", spellings = ["samay raina", "समय रैना"], heard = ["samay rana", "samay raena"], short = ["samay"], handle = "SamayRainaOfficial", channel_id = "UCAov2BBv1ZJav0c_yHEciAw" }
+"Tanmay Bhat" = { kind = "streamer", spellings = ["tanmay bhat", "तन्मय भट"], heard = ["tanmay bhatt"], short = ["tanmay", "तन्मय"], handle = "tanmaybhat", channel_id = "UC0rE2qq81of4fojo-KhO5rg" }
+"Triggered Insaan" = { kind = "streamer", spellings = ["triggered insaan", "ट्रिगर्ड इंसान"], heard = ["triggered insan"], short = ["nischay", "निश्चय"], handle = "triggeredinsaan", channel_id = "UCfLuT3JwLx8rvHjHfTymekw" }
+"Live Insaan" = { kind = "streamer", spellings = ["live insaan", "लाइव इंसान"], heard = ["live insan"], handle = "liveinsaan", channel_id = "UCFwKgzKe-EdTz83r6wzhmOw" }
+"Fukra Insaan" = { kind = "streamer", spellings = ["fukra insaan", "फुकरा इंसान"], heard = ["fukra insan"], handle = "FukraInsaan", channel_id = "UClfos9f7uDdoun8ZyE9jYFg" }
+"Smarty Pie" = { kind = "streamer", spellings = ["smarty pie", "स्मार्टी पाई"], handle = "YesSmartyPie", channel_id = "UCZ9lCUhUOUrwqVJmfBkN92A" }
+"Sourav Joshi" = { kind = "creator", spellings = ["sourav joshi", "sourav joshi vlogs", "सौरव जोशी"], heard = ["saurabh joshi", "sourabh joshi", "saurav joshi"], handle = "souravjvlogs", channel_id = "UCjvgGbPPn-FgYeguc5nxG4A" }
+"Elvish Yadav" = { kind = "creator", spellings = ["elvish yadav", "एल्विश यादव"], heard = ["elvis yadav", "alvish yadav"], short = ["elvish", "एल्विश"], handle = "ElvishYadavVlogs", channel_id = "UCHxjqzF8Ut8-YubTNdtLl0A" }
+"Flying Beast" = { kind = "creator", spellings = ["flying beast", "फ्लाइंग बीस्ट"], handle = "flyingbeast320", channel_id = "UCNSdjX4ry9fICqeObdZPAZQ" }
+"MrBeast" = { kind = "creator", spellings = ["mrbeast", "mr beast", "मिस्टर बीस्ट"], heard = ["mister beast"], handle = "MrBeast", channel_id = "UCX6OQ3DkcsbYNE6H8uQQuVA" }
+"Kaashvi" = { kind = "creator", spellings = ["kaashvi", "kashvi", "kashvi plays", "kaashvi plays", "काशवी"] }
+"Technical Guruji" = { kind = "creator", spellings = ["technical guruji", "टेक्निकल गुरुजी"] }
+"Beast Games" = { kind = "show", spellings = ["beast games", "बीस्ट गेम्स"] }
+"Bigg Boss" = { kind = "show", spellings = ["bigg boss", "बिग बॉस"], heard = ["big boss"], clues = ["salman", "contestant", "contestants", "housemate", "housemates", "eviction", "evicted", "nominations", "captaincy", "media round", "finale", "reality show", "सलमान"] }
+"India's Got Latent" = { kind = "show", spellings = ["india's got latent", "indias got latent", "इंडियाज़ गॉट लेटेंट"], heard = ["india got latent"], short = ["latent", "लेटेंट"] }
+"KBC" = { kind = "show", spellings = ["kaun banega crorepati", "kbc", "केबीसी"] }
+"BGMI" = { kind = "game", spellings = ["bgmi", "battlegrounds mobile india", "बीजीएमआई"], heard = ["b g m i", "bgm i"] }
+"GTA 6" = { kind = "game", spellings = ["gta 6", "gta vi", "जीटीए 6"] }
+"GTA 5" = { kind = "game", spellings = ["gta 5", "gta v", "जीटीए 5"] }
+"Minecraft" = { kind = "game", spellings = ["minecraft", "माइनक्राफ्ट"], heard = ["mine craft"] }
+"Free Fire" = { kind = "game", spellings = ["free fire", "freefire", "फ्री फायर"] }
+"Among Us" = { kind = "game", spellings = ["among us", "अमंग अस"] }
+"Granny" = { kind = "game", spellings = ["granny game", "granny horror", "ग्रैनी गेम"], short = ["granny", "ग्रैनी"] }

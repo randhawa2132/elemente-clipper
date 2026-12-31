@@ -1,10 +1,102 @@
+![Elemente Clipper: finds the best moments in live streams and turns them into vertical clips](docs/images/banner.png)
+
 # Elemente Clipper
 
-Based on [Operator Clipper](https://github.com/theoperatorlogs/operator-clipper) (GPL-3.0).
+Elemente Clipper watches live streams and finished videos (Twitch, YouTube, Kick), finds the moments people react to, and turns them into vertical clips with captions. You look at them on your own page and post them to YouTube Shorts and Instagram Reels, by hand or automatically. It runs on your own computer with your own accounts.
 
-Elemente Clipper watches live streams (Twitch, YouTube, Kick) or past streams, finds the moments people react to, asks Claude to judge and title them, cuts them into 1080x1920 vertical clips, and lets you review and post them to YouTube Shorts and Instagram Reels from your own accounts. It runs on your own computer. Your keys and logins stay on your machine.
+![The clips that are up next, each with its score, title and buttons to post or reject](docs/images/clips-dark.png)
 
-It is open source under the GPL-3.0 license. It was built by Operator Logs: https://theoperatorlogs.com
+<table><tr>
+<td width="50%"><img src="docs/images/clips-light.png" alt="The same page in the light theme"></td>
+<td width="50%"><img src="docs/images/gameplay.png" alt="Settings for the gameplay below the streamer"></td>
+</tr><tr>
+<td><img src="docs/images/look.png" alt="Settings for captions, clip length and loudness"></td>
+<td align="center"><img src="docs/images/phone.png" width="230" alt="The clips on a phone"></td>
+</tr></table>
+
+The pictures show a demo with made-up clips. Its gameplay comes from Creative Commons videos on YouTube by Btx Soul Gamer, Fox - No Copyright Gameplay, MedG Academy and Kaiju - No Copyright Gameplay.
+
+**Want to read the code?** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains every file, how a clip moves through the program, and the rules the code has to keep.
+
+## Our version of Operator Clipper
+
+This app is based on [Operator Clipper](https://github.com/theoperatorlogs/operator-clipper) by [Operator Logs](https://theoperatorlogs.com). They built the base: recording streams, reading chats, finding moments with chat, sound and faces, judging with Claude, the review page, posting with limits, niche packs and the daily research. Thank you!
+
+We wanted a channel that runs by itself, for viewers in any country, and learns from its own results. This is what we changed.
+
+| | Operator Clipper | Elemente Clipper | Why |
+|---|---|---|---|
+| **Picture** | The whole stream, or the face camera on top and the streamer's own game below | The stream on top, separate gameplay below, captions on the border. Clipper finds free-to-use gameplay itself every day | There is always something moving, also when somebody only talks |
+| **Choosing moments** | One AI decision | A second judge sees the finished cut without knowing the first one's reasons | A judge who chose a clip tends to like it |
+| **Finished videos** | Chat, sound and faces. The spoken words only when a niche turns that on | Also the words from YouTube's own captions, and the places viewers replayed most | A video without chat gave us weak clips. With the words, the same test video gave a clear story |
+| **Languages** | English first. Other languages can be set for a stream | 11 languages from speech to title. Hindi and Punjabi also in English letters | Viewers read captions the way they write |
+| **Viewers** | A niche | Country, languages and niche together, with research for exactly those people | What works in Canada does not have to work in India |
+| **Streamers** | You add them | You add them, or Clipper finds popular ones that fit and drops weak ones | Nobody has to look every day |
+| **Big YouTubers** | Not included | New videos of creators who do not stream, at most 2 a day, with credit and link | Much of what people talk about is not live |
+| **Thumbnails** | A frame of the clip | A made picture with the strongest face and words that were really said | A picture must not claim something false about a person |
+| **Stories** | Single clips | Moments that belong together become one video, or part 1 and part 2 | A bet is only fun with its ending |
+| **Super Chats** | Counted | The message is shown while the streamer reads it | Otherwise nobody knows what the answer is about |
+| **Learning** | Daily research of what others post | Also reads the views of its own posts every hour, sets the next goal from them and changes one thing at a time | Advice from other channels is a start. Your own numbers are the proof |
+| **When something breaks** | Without an answer from the AI, a simple cut by fixed rules | A slow AI, a full disk, a crash or a missing answer from YouTube: the clip waits and is made later | No lost clips, and none posted twice |
+| **You and the phone** | Desktop messages | Also phone messages with a link, quiet at night | You decide about extra clips from anywhere |
+| **Tests** | 10 test files | 54 test files, run on Linux for every change | So the next change does not break the last one |
+
+**What we do not know yet:** whether these clips get more views than those of the original. We measure it, and we do not promise it.
+
+### The big parts, and how they work
+
+**A new layout.** The stream is on top (40%), gameplay is below (60%), and the captions sit on the border between them, so they cover neither. The gameplay plays at 10% volume. Clipper finds the gameplay itself, mostly Subway Surfers, and takes only videos their owners marked as free to use. Is the split picture really better than full screen? Clips outside of games with a clear face are made both ways by turns, and the results decide.
+Files: `cutter.py`, `display.py`, `gameplay.py`, `finder.py`, `captions.py`
+
+**A better research engine.** Once a day it collects the Shorts that win in your niche and compares each one with the size of its channel, so a small channel with a big hit counts more than a big channel with a normal day. It reads titles, lengths, topics, tags, comments, holidays and planned streams, and studies trendsetters like MrBeast. It also reads your own results.
+Files: `trends.py`, `tags.py`, `viewers.py`, `insights.py`
+
+**A planner you can check.** From this it writes the plan of the day: which moments to look for, how to begin, which titles work, what to avoid. Every line needs proof, such as a video with its views. A line without proof is marked as a rule of the craft. An AI reviewer compared the old and the new plan without knowing which was which: 32 against 45 of 60 points.
+Files: `trends.py`, `growth.py`, `levels.py`
+
+**Automation for each audience.** You choose the country, the languages and the niche. Clipper then looks for proof that this audience exists, and sets up the searches, streamers, title language, captions, tags and posting hours for it. Nothing about one country is fixed in the code. You can switch audiences and go back.
+Files: `audience.py`, `setups.py`, `languages.py`, `scout.py`, `niches/`
+
+### Working with the YouTube algorithm
+
+Nobody outside YouTube knows the algorithm, and we have not cracked it. What YouTube says in public is that it follows the viewers: do they stay, or do they swipe away? So we work on that, and measure.
+
+| What should happen | What Clipper does |
+|---|---|
+| People stop scrolling | No frozen first picture, no filler words at the start, a face or movement in the first second |
+| People keep watching | The cut keeps the build-up and the payoff and ends when the moment is over. Gameplay always moves below |
+| The right people see it | Title, captions and tags in the language of this audience, and only tags that are true for the clip |
+| A hit gets more | When a clip runs at least 5 times better than usual, more clips of that streamer go out first |
+| Fresh topics go out in time | Clips from a big live event go ahead of the others |
+| Every week gets better | The goal is 20% above our own best clip. When a week misses it, Clipper changes one thing, measures it, and takes it back if it did not help |
+| We learn where people leave | With the YouTube Analytics permission it reads how much of each clip is watched and where viewers go |
+
+The goal is a goal, not a result. The page shows whether it was reached.
+
+### Problems we solved
+
+Found while the app ran on a real channel and in our own tests. The numbers were measured on our server.
+
+| Problem | Cause | Now |
+|---|---|---|
+| **Clips started with a frozen picture.** 42 of 48 posted clips stood still at the start, about 1 second in the typical case | A stream recording shows no picture until its next full frame, and the cut began before it | The cut reads from 10 seconds earlier, and every finished clip is checked for a still start before it is stored |
+| **The whole app stopped responding**, once for 3 hours | Memory. The soft limit slowed the program down until nothing moved, but never restarted it | One clip is rendered at a time, and a job that brings the program down three times is left out |
+| **The disk filled up** with 22 GB of recordings | Old recordings were not deleted on every channel | Recordings go after a set number of hours. Finished videos move to a USB drive, used gameplay is deleted |
+| **Clips were lost when the AI was slow** | A moment without an answer was given up | It waits and is made later. In a test with the AI slow for 2 hours, 0 of 30 live moments were lost |
+| **The best part was missing**, or the clip began with "so, um" | The cut followed the AI's seconds exactly | The code knows where the payoff is, skips filler words and ends on a finished sentence |
+| **A post could go out twice** after a crash in the middle of an upload | Nobody knew whether YouTube had taken it | The app asks YouTube, or you, before it tries again. 120 crashes on purpose: nothing twice |
+| **"Sign in to confirm you're not a bot"** on YouTube | YouTube had blocked the server's IPv6 address | YouTube is reached over IPv4. No cookies needed |
+| **The research found nothing** | YouTube's public channel lists stopped answering | The same lists come through the official API |
+| **One damaged file stopped the research** | Files were trusted | A damaged file counts as empty or is set aside, and the run goes on |
+| **Words on thumbnails said false things**, for example that a player is dead when only the game figure died | Lists of forbidden words never end | Some topics never go on a picture, and the second judge refuses words that could mislead about a person |
+| **Finished videos gave weak clips** | Without a chat only movement was left to go by | The AI reads YouTube's own captions of the whole video first |
+| **Too many clips were held back** | A joke was treated like an insult | Only a short list of serious things is held back |
+
+Our new code brought faults of its own. Tests found them before they were live: a recording whose sound stopped for 20 seconds needed over 4 GB of memory to render (now under 0.7 GB), and captions came up to 2.8 seconds early when sound or picture started late.
+
+**Not solved: the score.** The AI gave 157 of 167 posted clips 5 or 6 points, and those points did not predict the views. We built a new score that learns from the channel's own results. In its first exam it was not better than the old one, so it stays off until it passes with enough new clips.
+
+It is open source under the same licence, GPL-3.0.
 
 ## Use it responsibly
 
@@ -35,7 +127,7 @@ Read this before you post anything.
 
 ## Requirements
 
-- macOS 13 or newer (Apple silicon or Intel), or Windows 10 or 11 on x64. Linux is best effort and not tested as often.
+- Linux, macOS 13 or newer, or Windows 10 or 11 on x64. We run and test it on Linux; the installers are for macOS and Windows.
 - Python 3.13 and ffmpeg. The installers add them if they are missing (Homebrew on macOS, winget on Windows).
 - An AI connection, one of:
   - Claude Code, using your own Claude Code login, or
@@ -50,7 +142,7 @@ Nothing is shared between users. Everyone uses their own accounts and keys.
 
 ### macOS
 
-1. Download this repository: on https://github.com/theoperatorlogs/operator-clipper click Code, then Download ZIP, and unzip it (or `git clone https://github.com/theoperatorlogs/operator-clipper.git`). Open a Terminal in the folder.
+1. Download this repository: on https://github.com/randhawa2132/elemente-clipper click Code, then Download ZIP, and unzip it (or `git clone https://github.com/randhawa2132/elemente-clipper.git`). Open a Terminal in the folder.
 2. Run `./install.sh`. It installs Python 3.13 and ffmpeg with Homebrew if they are missing, creates `.venv`, installs the Python packages, downloads the two MediaPipe models, creates `config.toml` from `config.example.toml`, and runs the setup check.
 3. Read the output of the setup check. It says exactly what is missing. You can run it again at any time with `.venv/bin/python -m clipper doctor`.
 4. Double-click `start.command`, or run `.venv/bin/python -m clipper start`. This starts the watcher and the review page together and opens http://127.0.0.1:8765 in your browser.
@@ -60,7 +152,7 @@ If macOS blocks `start.command` the first time, right-click it, choose Open, and
 
 ### Windows
 
-1. Download this repository: on https://github.com/theoperatorlogs/operator-clipper click Code, then Download ZIP, unzip it, and open the folder.
+1. Download this repository: on https://github.com/randhawa2132/elemente-clipper click Code, then Download ZIP, unzip it, and open the folder.
 2. Double-click `install.bat`. It runs `install.ps1`, which installs Python 3.13 and ffmpeg with winget if they are missing, creates `.venv`, installs the packages, downloads the two MediaPipe models, creates `config.toml`, and runs the setup check. If you prefer a terminal, run `powershell -ExecutionPolicy Bypass -File install.ps1`.
 3. Read the output of the setup check. You can run it again with `.venv\Scripts\python -m clipper doctor`.
 4. Double-click `start.bat`, or run `.venv\Scripts\python -m clipper start`. This starts the watcher and the review page together and opens http://127.0.0.1:8765 in your browser.
