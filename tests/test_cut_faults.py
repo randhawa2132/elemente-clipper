@@ -139,6 +139,20 @@ def test_a_stream_that_has_just_ended_is_tried_again_until_youtube_has_it(cfg, p
     assert vod._claim_next(cfg) == j and "streamlink not found" in vod.run_job(cfg, store, j)["error"], "a program that is missing does not come by waiting"
 
 
+def test_the_page_counts_the_clips_of_a_past_stream(cfg, past, monkeypatch):
+    """31 December: it said "0/8 clips" for a quarter of an hour, while six were made."""
+    store, seen = Store(cfg.db_path), []
+    j, _ids = past([120.0, 300.0, 600.0])
+
+    def make(cfg, store, cid, c, *a):
+        seen.append(vod.get_job(cfg, j)["stage"])
+        store.add_clip(cid, c["key"], "x", "", "t", "", {}, stream_key=c["key"])
+        return {"status": "pending", "score": 7, "title": "t"}
+    monkeypatch.setattr(cutter, "analyse_and_render", make)
+    assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "done"
+    assert [s.split()[1] + " " + s.split()[-2] for s in seen] == ["1/3 0/20", "2/3 1/20", "3/3 2/20"]
+
+
 def test_the_other_moments_of_a_past_stream_are_made(cfg, past, monkeypatch):
     store, tried, fail = Store(cfg.db_path), [], {120.0: 9, 300.0: 1}
     j, _ids = past([120.0, 300.0, 600.0, 900.0])

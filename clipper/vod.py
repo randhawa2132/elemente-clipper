@@ -1442,8 +1442,8 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
         cid = _clip_id(key, wall, off)
         if cid in given_up:
             continue
-        ctl.tick("rendering", f"Moment {n}/{len(cands)} at {hms(off)} ({cand['source']}, {len(made)}/{max_clips} clips)",
-                 0.52 + 0.47 * (len(made) / max_clips))
+        ctl.set(status="rendering", stage=f"Moment {n}/{len(cands)} at {hms(off)} ({cand['source']}, {len(made)}/{max_clips} clips)",       # not tick: it leaves out
+                progress=round(0.52 + 0.47 * len(made) / max_clips, 3))                                                              # what comes right after another write
         ctx = cutter.make_ctx(cfg, key, meta["platform"], display, meta.get("game") or "", meta["title"],
                               moment_url(meta, off - 12), spike, handle, niche=job.get("niche") or "",
                               source_niche=getattr(src, "niche", "") if src else "")

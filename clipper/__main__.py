@@ -773,7 +773,9 @@ def cmd_start(args):
     cfg = C.load(str(cfg_path))
     url = ui_url(cfg, args.port)          # creates data/ui_key before the review child reads it
     base = [sys.executable, "-m", "clipper", "--config", str(cfg_path)]
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    # Linux gives each of the watcher's 100 threads its own pool of memory, and a pool keeps what was freed: 1.8 GB after an hour.
+    # With two pools the same work left 140 MB instead of 370 to 810, as fast as before.
+    env = {"MALLOC_ARENA_MAX": "2", **os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     kw = {"cwd": str(C.ROOT), "env": env}
     stop = threading.Event()
     install_signal_handlers(lambda *_: stop.set())

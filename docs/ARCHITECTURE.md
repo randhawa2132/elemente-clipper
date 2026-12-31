@@ -49,7 +49,7 @@ The commands, the settings and what every other file leans on.
 
 CLI: python -m clipper <command>.
 
-950 lines. Uses: accounts, brain, chat, config, crash, cutter, doctor, export, growth, instagram, janitor, message, niches, notify, platform_utils, posting, recorder, review, secrets, selftest, senses, setups, sources, spikes, store, story, streamset, trends, vod, vodchat, youtube. Used by: started directly. Tests that import it: test_doctor, test_fix_last, test_fix_posting, test_models_cmd, test_pace, test_platform, test_review_31, test_workflow.
+952 lines. Uses: accounts, brain, chat, config, crash, cutter, doctor, export, growth, instagram, janitor, message, niches, notify, platform_utils, posting, recorder, review, secrets, selftest, senses, setups, sources, spikes, store, story, streamset, trends, vod, vodchat, youtube. Used by: started directly. Tests that import it: test_doctor, test_fix_last, test_fix_posting, test_models_cmd, test_pace, test_platform, test_review_31, test_workflow.
 
 ### `clipper/__init__.py`
 
@@ -393,7 +393,7 @@ reports "reason"; motion, speech and the curve keep working.
 
 </details>
 
-838 lines. Uses: config, platform_utils. Used by: __main__, brain, cutter, doctor, finder, message, story, thumbs. Tests that import it: test_check, test_finder, test_fix_making, test_layout, test_models_cmd, test_series.
+838 lines. Uses: config, platform_utils. Used by: __main__, brain, cutter, doctor, finder, message, story, thumbs. Tests that import it: test_check, test_finder, test_fix_making, test_layout, test_models_cmd, test_series, test_thumbs.
 
 ### `clipper/brain.py`
 
@@ -549,7 +549,7 @@ A clip never waits for or fails because of its thumbnail: make() returns None an
 
 </details>
 
-784 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
+783 lines. Uses: ai, audience, brain, clean, config, fonts, hinglish, languages, names, platform_utils, senses, series. Used by: ai, cutter, imports, janitor, review, second. Tests that import it: test_check, test_cut_faults, test_fix_words, test_growth, test_message, test_methods, test_review_31, test_three_languages, test_thumbs.
 
 ### `clipper/message.py`
 

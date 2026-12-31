@@ -315,8 +315,8 @@ def _webcam(box, face, size) -> tuple | None:
     return (max(0, round(x0)), max(0, round(y0)), min(size[0], round(x1)), min(size[1], round(y1))) if inside and h < 0.75 * (y1 - y0) else None
 
 
-def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) -> dict | None:
-    """The best frame: {"file", "t", "face", "cam"}. A strong expression counts most, then open eyes, a look at us, sharpness and
+def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, edges: bool = False) -> dict | None:
+    """The best frame: {"file", "t", "face", "cam"}. edges: `cam` is a webcam and not only the place of a face. A strong expression counts most, then open eyes, a look at us, sharpness and
     being near the key moment `at`. Without a good face (45c: none that is blurred or looks down, and no empty one when a game can be
     shown instead): the sharpest colourful frame near that moment."""
     ims = [Image.open(f).convert("RGB") for f in files]
@@ -344,7 +344,7 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
                 spot = im.crop((round(x), round(y), round(x + w), round(y + h)))
                 if not _usable(face, im) or moving and h < 0.15 * im.height or _cut_off(face, im) or _looks_down(face) or _soft(spot):
                     continue
-                if (out := _outside(face["box"], cam, im.size)) < NO_EYES:
+                if (out := _outside(face["box"], cam, im.size) if edges else 0.0) < NO_EYES:
                     rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t), out])
         if rows:
             break
@@ -384,11 +384,10 @@ def _cut_off(face: dict, im: Image.Image) -> bool:
 
 
 def _outside(face, box, size) -> float:
-    """The part of the face that lies beyond an edge of the webcam `box`: somebody leans out of the picture. A box about as large as the face
-    counts only when it is wider than high: else it is the place of a face (cutter.find_face) and has no edges."""
+    """The part of the face that lies beyond an edge of the webcam `box`: somebody leans out of the picture."""
     x, y, w, h = face
     edge = _webcam(box, (x + w / 2, y + h / 2, 0, 0), size)
-    if not edge or not _webcam(box, face, size) and edge[2] - edge[0] < 1.15 * (edge[3] - edge[1]):
+    if not edge:
         return 0.0
     x0, y0, x1, y1 = edge
     return max(0.0, (x0 - x) / w, (x + w - x1) / w, (y0 - y) / h, (y + h - y1) / h)
@@ -723,7 +722,7 @@ def make(cfg, src, ss: float, dur: float, out: Path, decision: dict, orig: Path 
     try:
         files, times = _frames(src, ss, dur, work)
         at = float(decision.get("payoff") or decision.get("start") or 0) - float(decision.get("start") or 0)
-        best = pick(files, times, at, decision.get("face"), str(brain.root(cfg)))
+        best = pick(files, times, at, decision.get("face"), str(brain.root(cfg)), bool(decision.get("webcam")))
         if not best:
             return None
         accent, share = YELLOW, 0.5

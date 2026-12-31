@@ -330,7 +330,7 @@ def find_face(cfg, ctx: dict, src: Path, start: float, dur: float, work: Path, n
     """[x, y, w, h] fractions to keep in view: the webcam box, else the face seen most (local model), else None."""
     log = logging.getLogger(f"clipper.{ctx.get('key', '')}")
     try:
-        box = find_facecam(cfg, ctx, src, start + dur * 0.5, work, no_ai)
+        ctx["webcam"] = box = find_facecam(cfg, ctx, src, start + dur * 0.5, work, no_ai)       # this one has edges, the place of a face has none (thumbs.py)
         if box:
             return box
     except Exception as e:  # noqa: BLE001
@@ -773,7 +773,7 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
         log.warning("no pictures of the opening were kept: %s", e)
     if compared and (t := next((t for t in trials.values() if t["on"]), None)):
         decision["trial"] = {k: t[k] for k in ("id", "arm")}
-    decision.update(face=face, layout=r["layout"], top=r["top"], cap_y=r["cap_y"], captions=r["captions"], words=len(said),
+    decision.update(face=face, webcam=bool(ctx.get("webcam")), layout=r["layout"], top=r["top"], cap_y=r["cap_y"], captions=r["captions"], words=len(said),
                     **gameplay.settle(store, pieces, r["note"], r["layout"], why))
     if note.get("side"):
         message.turned(store, cid, note["side"], bool(r["card"]))
