@@ -6,13 +6,18 @@ import time
 
 import pytest
 
-from clipper import ai, audience, trends, viewers
+from clipper import ai, audience, niches, trends, viewers
 from test_names import ctx
 
 IDS = [f"vid{i:08d}" for i in range(12)]
 VIDEOS = {v: {"channel_id": f"c{i}", "title": f"title number {i} {v}", "duration_s": 20 + 5 * i} for i, v in enumerate(IDS)}
 OWN = {"by": {"length": {"10 to 19 s": {"n": 94, "ratio": 0.2, "median": 26}, "60 s or more": {"n": 2, "ratio": 1, "median": 9}}}}
 SID = "indian-gaming"
+
+
+def test_no_account_gets_the_numbers_of_another():
+    for f in (niches.ROOT / "niches").glob("*/profile.json"):
+        assert not [x for x in json.loads(f.read_text(encoding="utf-8"))["lines"] if x["from"] in ("youtube", "ours")]
 
 
 def line(field="watch", text="Minecraft builds", videos=IDS[:4], id="", ours=""):
@@ -23,7 +28,7 @@ def merged(*rows, d=None, drop=(), videos=None):
     return viewers.merge(d or {"lines": []}, {"lines": list(rows), "drop": list(drop)}, videos or VIDEOS, OWN)["lines"]
 
 
-def test_indias_profile_is_there_and_rests_on_videos(cfg):
+def test_indias_profile_is_there_and_rests_on_videos(cfg, own_numbers):
     d = viewers.load(cfg)
     assert len(viewers.text(cfg, SID)) < viewers.MAX_PROMPT and {x["field"] for x in d["lines"]} == set(viewers.FIELDS) - {"not", "length"}
     assert all(x["n"] >= len(x["videos"]) >= viewers.MIN_VIDEOS for x in d["lines"] if x["from"] == "videos")
@@ -38,7 +43,7 @@ def test_code_counts_the_proof():
     assert (x["from"], x["n"]) == ("ours", 94) and merged(line("not", "Long ones", [], ours="length: 60 s or more")) == [] and merged(line("not", "x")) == []
 
 
-def test_guesses_are_marked(cfg):
+def test_guesses_are_marked(cfg, own_numbers):
     assert viewers._source(next(x for x in viewers.load(cfg)["lines"] if x["id"] == "yt-age")) == "from your YouTube numbers" and "(our guess)" not in viewers.text(cfg, SID, ["who", "online"])
     assert "(our guess)" in viewers.text(cfg, SID, ["talk"]) and "(our guess)" not in viewers.text(cfg, SID, ["length"])
 
@@ -55,7 +60,7 @@ def test_the_users_lines_win():
     assert len(merged(*(line(text=f"t{i}") for i in range(9)))) == viewers.PER_FIELD
 
 
-def test_correct_remove_and_undo(cfg, monkeypatch):
+def test_correct_remove_and_undo(cfg, monkeypatch, own_numbers):
     x, y = viewers.load(cfg)["lines"][1:3]
     viewers.change(cfg, SID, x["id"], "  16 to   <b>25</b> <img src=x onerror=1>")
     viewers.change(cfg, SID, y["id"], "")
@@ -90,7 +95,7 @@ def test_a_dead_ai_changes_nothing(cfg, monkeypatch):
         assert viewers.load(cfg)["lines"] == before["lines"]
 
 
-def test_both_prompts_read_it(cfg):
+def test_both_prompts_read_it(cfg, own_numbers):
     p = ai.build_prompt(ctx(), cfg)
     assert "WHO WATCHES" in p and "Joker and Snax" in p and "Somebody reacts" in p
     C = trends.C
@@ -101,7 +106,7 @@ def test_both_prompts_read_it(cfg):
     assert "WHO WATCHES" in q and "Age: 25-34 38%" in q and "13-17 8% (our guess)" not in q and "16 to 30" not in q
 
 
-def test_the_page(cfg, api):
+def test_the_page(cfg, api, own_numbers):
     code, body = api.get("/api/viewers")
     d = json.loads(body)
     assert code == 200 and d["where"] == "India" and d["hears"] == "Hindi or English" and d["likes"] == ["gaming", "IRL"] and len(d["groups"]) == 9
@@ -166,7 +171,7 @@ def test_a_wrong_type_loses_only_that_line(bad):
 
 
 # ---------------------------------------------------------------------------------- the tester's findings
-def test_a_damaged_profile_keeps_the_users_lines(cfg, api):
+def test_a_damaged_profile_keeps_the_users_lines(cfg, api, own_numbers):
     viewers.change(cfg, SID, "watch1", "Mine")
     f = viewers._file(cfg, SID)
     f.write_text('{"lines": [')

@@ -255,7 +255,7 @@ def test_without_the_permission_nothing_is_asked(w, cfg):
     assert w.calls == [] and insights.view(cfg, w.store)["ask"][0]["problem"] == "permission"
 
 
-def test_each_kind_of_number_replaces_only_its_own_line(w, cfg):
+def test_each_kind_of_number_replaces_only_its_own_line(w, cfg, own_numbers):
     viewers.change(cfg, "indian-gaming", "yt-age", "Mostly students")
     before = {x["id"]: x["text"] for x in viewers.load(cfg)["lines"]}
     insights._profile(cfg, {"audience": "indian-gaming"}, {"age": [["age18-24", 60.0]], "country": [["IN", 90.0]]})
@@ -264,7 +264,7 @@ def test_each_kind_of_number_replaces_only_its_own_line(w, cfg):
     assert after == {**before, "yt-country": "Views come from India 90%"} and len(now) == len(before)      # device and gender did not come: they stay
 
 
-def test_a_guess_about_the_age_makes_room_for_the_number(w, cfg):
+def test_a_guess_about_the_age_makes_room_for_the_number(w, cfg, own_numbers):
     d = viewers.load(cfg)
     next(x for x in d["lines"] if x["id"] == "yt-age").update({"from": "guess", "text": "Age: 16 and older"})
     viewers._save(cfg, "indian-gaming", d)

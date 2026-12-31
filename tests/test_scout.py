@@ -773,7 +773,7 @@ def test_an_empty_or_broken_answer_decides_nothing(world, api, monkeypatch, answ
     assert "Mythpat" in w.on() and "check" not in w.rows()[0]
 
 
-def test_plain_sentences_when_the_disk_is_full_or_the_list_is_damaged(world, api, monkeypatch):
+def test_plain_sentences_when_the_disk_is_full_or_the_list_is_damaged(world, api, monkeypatch, own_numbers):
     w = world({}, [mine(1)])
 
     def full(_fd):

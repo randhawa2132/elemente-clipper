@@ -1,10 +1,49 @@
+![Elemente Clipper: finds the best moments in live streams and turns them into vertical clips](docs/images/banner.png)
+
 # Elemente Clipper
 
-Based on [Operator Clipper](https://github.com/theoperatorlogs/operator-clipper) (GPL-3.0).
+Elemente Clipper watches live streams and finished videos (Twitch, YouTube, Kick), finds the moments people react to, and turns them into vertical clips with captions. You look at them on your own page and post them to YouTube Shorts and Instagram Reels, by hand or automatically. It runs on your own computer with your own accounts.
 
-Elemente Clipper watches live streams (Twitch, YouTube, Kick) or past streams, finds the moments people react to, asks Claude to judge and title them, cuts them into 1080x1920 vertical clips, and lets you review and post them to YouTube Shorts and Instagram Reels from your own accounts. It runs on your own computer. Your keys and logins stay on your machine.
+![The clips that are up next, each with its score, title and buttons to post or reject](docs/images/clips-dark.png)
 
-It is open source under the GPL-3.0 license. It was built by Operator Logs: https://theoperatorlogs.com
+<table><tr>
+<td width="50%"><img src="docs/images/clips-light.png" alt="The same page in the light theme"></td>
+<td width="50%"><img src="docs/images/gameplay.png" alt="Settings for the gameplay below the streamer"></td>
+</tr><tr>
+<td><img src="docs/images/look.png" alt="Settings for captions, clip length and loudness"></td>
+<td align="center"><img src="docs/images/phone.png" width="230" alt="The clips on a phone"></td>
+</tr></table>
+
+The pictures show a demo with made-up clips. Its gameplay comes from Creative Commons videos on YouTube by Btx Soul Gamer, Fox - No Copyright Gameplay, MedG Academy and Kaiju - No Copyright Gameplay.
+
+**Want to read the code?** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains every file, how a clip moves through the program, and the rules the code has to keep.
+
+## Our version of Operator Clipper
+
+This app is based on [Operator Clipper](https://github.com/theoperatorlogs/operator-clipper) by [Operator Logs](https://theoperatorlogs.com). They built the base: recording streams, reading chats, finding moments with chat, sound and faces, judging with Claude, the review page, posting with limits, niche packs and the daily research. Thank you!
+
+We wanted a channel that runs by itself, for viewers in any country, and learns from its own results. This is what we changed.
+
+| | Operator Clipper | Elemente Clipper | Why |
+|---|---|---|---|
+| **Picture** | The whole stream, or the face camera on top and the streamer's own game below | The stream on top, separate gameplay below, captions on the border. Clipper finds free-to-use gameplay itself every day | There is always something moving, also when somebody only talks |
+| **Choosing moments** | One AI decision | A second judge sees the finished cut without knowing the first one's reasons | A judge who chose a clip tends to like it |
+| **Finished videos** | Chat, sound and faces. The spoken words only when a niche turns that on | Also the words from YouTube's own captions, and the places viewers replayed most | A video without chat gave us weak clips. With the words, the same test video gave a clear story |
+| **Languages** | English first. Other languages can be set for a stream | 11 languages from speech to title. Hindi and Punjabi also in English letters | Viewers read captions the way they write |
+| **Viewers** | A niche | Country, languages and niche together, with research for exactly those people | What works in Canada does not have to work in India |
+| **Streamers** | You add them | You add them, or Clipper finds popular ones that fit and drops weak ones | Nobody has to look every day |
+| **Big YouTubers** | Not included | New videos of creators who do not stream, at most 2 a day, with credit and link | Much of what people talk about is not live |
+| **Thumbnails** | A frame of the clip | A made picture with the strongest face and words that were really said | A picture must not claim something false about a person |
+| **Stories** | Single clips | Moments that belong together become one video, or part 1 and part 2 | A bet is only fun with its ending |
+| **Super Chats** | Counted | The message is shown while the streamer reads it | Otherwise nobody knows what the answer is about |
+| **Learning** | Daily research of what others post | Also reads the views of its own posts every hour, sets the next goal from them and changes one thing at a time | Advice from other channels is a start. Your own numbers are the proof |
+| **When something breaks** | Without an answer from the AI, a simple cut by fixed rules | A slow AI, a full disk, a crash or a missing answer from YouTube: the clip waits and is made later | No lost clips, and none posted twice |
+| **You and the phone** | Desktop messages | Also phone messages with a link, quiet at night | You decide about extra clips from anywhere |
+| **Tests** | 10 test files | 54 test files, run on Linux for every change | So the next change does not break the last one |
+
+**What we do not know yet:** whether these clips get more views than those of the original. We measure it, and we do not promise it.
+
+It is open source under the same licence, GPL-3.0.
 
 ## Use it responsibly
 
@@ -35,7 +74,7 @@ Read this before you post anything.
 
 ## Requirements
 
-- macOS 13 or newer (Apple silicon or Intel), or Windows 10 or 11 on x64. Linux is best effort and not tested as often.
+- Linux, macOS 13 or newer, or Windows 10 or 11 on x64. We run and test it on Linux; the installers are for macOS and Windows.
 - Python 3.13 and ffmpeg. The installers add them if they are missing (Homebrew on macOS, winget on Windows).
 - An AI connection, one of:
   - Claude Code, using your own Claude Code login, or
@@ -50,7 +89,7 @@ Nothing is shared between users. Everyone uses their own accounts and keys.
 
 ### macOS
 
-1. Download this repository: on https://github.com/theoperatorlogs/operator-clipper click Code, then Download ZIP, and unzip it (or `git clone https://github.com/theoperatorlogs/operator-clipper.git`). Open a Terminal in the folder.
+1. Download this repository: on https://github.com/randhawa2132/elemente-clipper click Code, then Download ZIP, and unzip it (or `git clone https://github.com/randhawa2132/elemente-clipper.git`). Open a Terminal in the folder.
 2. Run `./install.sh`. It installs Python 3.13 and ffmpeg with Homebrew if they are missing, creates `.venv`, installs the Python packages, downloads the two MediaPipe models, creates `config.toml` from `config.example.toml`, and runs the setup check.
 3. Read the output of the setup check. It says exactly what is missing. You can run it again at any time with `.venv/bin/python -m clipper doctor`.
 4. Double-click `start.command`, or run `.venv/bin/python -m clipper start`. This starts the watcher and the review page together and opens http://127.0.0.1:8765 in your browser.
@@ -60,7 +99,7 @@ If macOS blocks `start.command` the first time, right-click it, choose Open, and
 
 ### Windows
 
-1. Download this repository: on https://github.com/theoperatorlogs/operator-clipper click Code, then Download ZIP, unzip it, and open the folder.
+1. Download this repository: on https://github.com/randhawa2132/elemente-clipper click Code, then Download ZIP, unzip it, and open the folder.
 2. Double-click `install.bat`. It runs `install.ps1`, which installs Python 3.13 and ffmpeg with winget if they are missing, creates `.venv`, installs the packages, downloads the two MediaPipe models, creates `config.toml`, and runs the setup check. If you prefer a terminal, run `powershell -ExecutionPolicy Bypass -File install.ps1`.
 3. Read the output of the setup check. You can run it again with `.venv\Scripts\python -m clipper doctor`.
 4. Double-click `start.bat`, or run `.venv\Scripts\python -m clipper start`. This starts the watcher and the review page together and opens http://127.0.0.1:8765 in your browser.

@@ -15,42 +15,6 @@
    "by_user": false
   },
   {
-   "id": "yt-country",
-   "field": "who",
-   "text": "Views come from India 60%, Canada 8%, United States 4%, Pakistan 3%, United Kingdom 2%",
-   "from": "youtube",
-   "n": 0,
-   "videos": [],
-   "by_user": false
-  },
-  {
-   "id": "yt-age",
-   "field": "who",
-   "text": "Age: 25-34 38%, 18-24 30%, 35-44 16%, 13-17 8%",
-   "from": "youtube",
-   "n": 0,
-   "videos": [],
-   "by_user": false
-  },
-  {
-   "id": "yt-gender",
-   "field": "who",
-   "text": "Viewers: male 74%, female 26%",
-   "from": "youtube",
-   "n": 0,
-   "videos": [],
-   "by_user": false
-  },
-  {
-   "id": "yt-device",
-   "field": "who",
-   "text": "Watched on phone 78%, TV 10%, computer 6%, tablet 5%",
-   "from": "youtube",
-   "n": 0,
-   "videos": [],
-   "by_user": false
-  },
-  {
    "id": "watch1",
    "field": "watch",
    "text": "BGMI, above all funny moments and clutches",
@@ -400,15 +364,6 @@
     "fdX-YU_urUA",
     "hOIq3pE55yY"
    ],
-   "by_user": false
-  },
-  {
-   "id": "online1",
-   "field": "online",
-   "text": "Most are online between 17:30 and 22:30 India time",
-   "from": "youtube",
-   "n": 0,
-   "videos": [],
    "by_user": false
   }
  ]

@@ -55,6 +55,19 @@ def cfg(tmp_path):
     return c
 
 
+@pytest.fixture
+def own_numbers(cfg):
+    """An account whose own YouTube numbers (invented) are in its data folder, as insights.py writes them."""
+    from clipper import viewers
+    d = viewers.load(cfg, "indian-gaming")
+    d["lines"][1:1] = [{"id": i, "field": f, "text": t, "from": "youtube", "n": 0, "videos": [], "by_user": False} for i, f, t in (
+        ("yt-country", "who", "Views come from India 70%, Nepal 10%"), ("yt-age", "who", "Age: 25-34 38%, 18-24 30%, 35-44 16%, 13-17 8%"),
+        ("yt-device", "who", "Watched on phone 80%, TV 10%"), ("online1", "online", "Most are online between 18:00 and 22:00 India time"))]
+    f = viewers._file(cfg, "indian-gaming")
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d), encoding="utf-8")
+
+
 class Api:
     """Tiny client for an in-process review server (same cookie + headers the page sends)."""
 
