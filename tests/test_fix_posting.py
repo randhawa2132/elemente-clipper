@@ -715,3 +715,15 @@ def test_the_page_keeps_what_is_typed_while_it_saves_and_loads_the_interests_lat
     assert review.PAGE.count("if(drafts.get(id)===was)drafts.delete(id)") == 2 and ";drafts.delete(id)" not in review.PAGE
     page = "".join(v for v in vars(setups_page).values() if isinstance(v, str))
     assert "V=j;likes();" in page and page.count('fetch("/api/viewers-setup")') == 1
+
+
+def test_a_post_whose_row_was_taken_away_by_reject_is_not_claimed(tmp_path):
+    from clipper import store as st
+    s = st.Store(tmp_path / "c.sqlite")
+    q = "INSERT INTO posts(clip_id, account_id, platform, status, manual, created_wall, attempts) VALUES('c1','yt-a','youtube','queued',1,1,0)"
+    s._run(q)
+    s._run("DELETE FROM posts WHERE clip_id='c1'")
+    assert s.claim_post("c1", "yt-a", "youtube", True, waiting=True) is None
+    assert not s._run("SELECT 1 FROM posts", (), "all")
+    s._run(q)
+    assert s.claim_post("c1", "yt-a", "youtube", True, waiting=True)

@@ -91,7 +91,7 @@ All checks look at sys.platform / os.name at call time (not import time) so test
 
 SQLite clip queue. One connection per call, guarded by a lock.
 
-656 lines. Uses: nothing of ours. Used by: __main__, accounts, cutter, posting, review, selftest, series, setups, story, vod, youtube. Tests that import it: test_audience, test_crash, test_cut_faults, test_finder, test_fix_making, test_fix_posting, test_fix_words, test_gameplay, test_growth, test_imports, test_layout, test_methods, test_names, test_names_review, test_no_answer, test_old_data, test_pace, test_review_31, test_scout, test_series, test_storage, test_story, test_thumbs, test_transcripts, test_trends_day, test_trends_niche, test_workflow.
+657 lines. Uses: nothing of ours. Used by: __main__, accounts, cutter, posting, review, selftest, series, setups, story, vod, youtube. Tests that import it: test_audience, test_crash, test_cut_faults, test_finder, test_fix_making, test_fix_posting, test_fix_words, test_gameplay, test_growth, test_imports, test_layout, test_methods, test_names, test_names_review, test_no_answer, test_old_data, test_pace, test_review_31, test_scout, test_series, test_storage, test_story, test_thumbs, test_transcripts, test_trends_day, test_trends_niche, test_workflow.
 
 ### `clipper/secrets.py`
 

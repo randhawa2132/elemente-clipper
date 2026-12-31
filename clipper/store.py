@@ -373,10 +373,11 @@ class Store:
         return now if self._claim(
             "INSERT INTO posts(clip_id, account_id, platform, status, manual, created_wall, attempts) "
             f"SELECT ?,?,?, 'posting', ?, ?, 1 WHERE NOT {SAME_MOMENT} "
+            "AND (NOT ? OR EXISTS (SELECT 1 FROM posts WHERE clip_id=? AND account_id=? AND status='queued')) "      # Reject took the row away
             "ON CONFLICT(clip_id, account_id) DO UPDATE SET status='posting', error=NULL, "
             "manual=excluded.manual, attempts=COALESCE(attempts,0)+1, created_wall=excluded.created_wall "
             "WHERE posts.status='queued' OR posts.status IN ('failed','skipped') AND NOT ?",
-            (clip_id, account_id, platform, 1 if manual else 0, now, clip_id, waiting), clip_id, account_id, now, manual) else None
+            (clip_id, account_id, platform, 1 if manual else 0, now, clip_id, waiting, clip_id, account_id, waiting), clip_id, account_id, now, manual) else None
 
     def refuse_once(self, clip_id, account_id, platform, answer: str):
         """YouTube said no to this clip with a 403, which can also mean the channel: keep it aside (status "skipped") until
