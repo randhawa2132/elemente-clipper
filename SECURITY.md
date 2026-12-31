@@ -18,7 +18,7 @@ If you posted a secret by mistake, revoke it at once at the provider (Meta, Goog
 
 ## How secrets are handled
 
-Secrets are stored in the operating system keychain (macOS Keychain, Windows Credential Manager), with a restricted local file fallback. The review page listens on 127.0.0.1 only and requires a local access key. Error messages and logs mask known secret values.
+Secrets are stored in the operating system keychain (macOS Keychain, Windows Credential Manager), with a restricted local file fallback. The review page listens on 127.0.0.1 only and requires a local access key. Error messages and the problem report mask known secret values.
 
 ## Scope
 

@@ -264,6 +264,6 @@ def test_the_judge_reads_the_message_as_it_was_typed(cfg, films, monkeypatch):
     cfg.ai.enabled, cfg.ai.frames = True, False
     words = say(TALK[:20]) + say("bhai tumne GTA Sa me kitni baar mission kiya hai", 7.0) + say(MORE, 11)
     ctx = cutter.make_ctx(cfg, "speed", "youtube", "Speed", "", "irl", "u", {"channel": "speed", "wall_ts": time.time(), "source": "sound"}, "speed")
-    ctx.update(given_words=(words, {"raw": words}), senses_budget=0, chat=[sc("Bhai tumne gta 6 me kitni baar mission kiya hai"), sc("hi all of you", sc=False)])
+    ctx.update(given_words=(words, {"raw": words}), spike_rel=15.0, senses_budget=0, chat=[sc("Bhai tumne gta 6 me kitni baar mission kiya hai"), sc("hi all of you", sc=False)])
     cutter.analyse_and_render(cfg, w.store, "one", ctx, films / "s.mp4", 0.0, 30.0)
     assert "t=7: Bhai tumne gta 6 me kitni baar mission kiya hai" in prompts[0].split("READ OUT")[1] and "hi all of you" not in prompts[0]
