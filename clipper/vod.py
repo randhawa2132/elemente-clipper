@@ -591,16 +591,11 @@ def configured_source(cfg, meta: dict):
     cands = [channel_url(meta)]
     if meta["platform"] == "youtube" and meta.get("channel_id"):
         cands.append(f"https://www.youtube.com/channel/{meta['channel_id']}")
-    mine, first = {s.key for s in srcmod.parse_all(cfg)}, None
+    mine, found = {s.key for s in srcmod.parse_all(cfg)}, []
     for u in cands:
-        try:
-            src = srcmod.with_stream_opts(cfg, srcmod.parse_source(u, cfg.names))
-        except ValueError:
-            continue
-        first = first or src
-        if src.key in mine or src.name_hint:
-            return src
-    return first
+        with contextlib.suppress(ValueError):
+            found.append(srcmod.with_stream_opts(cfg, srcmod.parse_source(u, cfg.names)))
+    return min(found, key=lambda s: (s.key not in mine, not s.name_hint), default=None)          # of equals the first
 
 
 def moment_url(meta: dict, off: float) -> str:
@@ -860,7 +855,7 @@ def download(cfg, ctl: JobCtl, meta: dict, start: float, end: float, workdir: Pa
                            text=True, encoding="utf-8", errors="replace", **popen_kwargs())
         full.unlink(missing_ok=True)
         if r.returncode != 0 or not out.exists():
-            raise RuntimeError(f"trim failed: {r.stderr[-300:]}")
+            raise OSError(f"trim failed: {r.stderr[-300:]}")           # not a RuntimeError: that would wait for YouTube
         return {"file": out, "dl_start": start, "dl_dur": _probe_duration(out) or span, "how": how}
     # where did the range really start? streamlink begins at the first segment boundary at/after `start`, and the file
     # keeps the stream's own timestamps, so calibrate the timestamp base with a one-segment download from offset 0

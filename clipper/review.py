@@ -453,12 +453,14 @@ class Handler(BaseHTTPRequestHandler):
         now, stored = time.time(), storage.names(self.cfg, "saved")
         d, plan, newest = self._counts(now, stored), {}, True
         if status == "pending":
-            acct = next((a for a in accounts.list(self.cfg, "youtube") if a.get("enabled", True)), None)
+            acct = min((a for a in accounts.list(self.cfg) if a.get("enabled", True)), key=lambda a: a["platform"] != "youtube", default=None)
             ranked = posting.queue(self.cfg, acct, self.store, now) if acct else [(c, 0, "") for c in sorted(self.store.list(status), key=lambda c: (-(c["score"] or 0), -(c["created_wall"] or 0)))]
             if acct and (pc := next((a["pace"] for a in d["accounts"] if a["id"] == acct["id"]), None)):       # what waits for the user's look and gets old, then in the order they go out, then the others
                 plan, newest = posting.planned(self.cfg, acct, self.store, now, ranked, pc)
                 look = {h["id"] for h in pc["hot"]}
                 ranked.sort(key=lambda r: (r[0]["id"] not in look, plan.get(r[0]["id"], {}).get("at", math.inf)))
+            elif not acct:
+                plan = {c["id"]: {"why": "no account is connected and turned on"} for c, _pr, _reason in ranked}
             pairs = [(c, _public(c, now, storage.video_state(self.cfg, c, stored), reason, i + 1)) for i, (c, _pr, reason) in enumerate(ranked)]
         else:
             rows = self.store.list(status)
@@ -1708,7 +1710,7 @@ function whens(){for(const e of document.querySelectorAll("[data-when]")){const 
  const t=p.at?`Posts ${inTime(s)}${s<1?"":", about "+fmtNext(p.at)}`:why?(why.startsWith("Check")?"":"No post planned: ")+why:planning?"Working out when it goes out":"";
  if(e.textContent!==t)e.textContent=t;e.className=p.at?"when":"held";e.hidden=!t}}
 setInterval(whens,1000);
-const whenHtml=c=>c.status!=="pending"||c.sensitive&&c.held.startsWith("sensitive")?"":`<div data-when="${esc(c.id)}" data-held="${esc(c.held)}" hidden></div>`;
+const whenHtml=c=>c.status!=="pending"||c.sensitive&&c.held.startsWith("sensitive")||(c.posts||[]).some(p=>["queued","posting"].includes(p.status))?"":`<div data-when="${esc(c.id)}" data-held="${esc(c.held)}" hidden></div>`;
 const withTime=(s,t)=>s.replace("{time}",t?fmtNext(t):"").replace("..",".");      // "06:48 p.m." ends with the dot of the sentence
 const paceWhy=p=>withTime(p.why,p.at);
 const paceSum=p=>`${p.posted} of ${p.cap} posted in 24 hours, ${p.waiting?p.waiting+(p.waiting===1?" clip":" clips"):"no clips"} waiting.`;

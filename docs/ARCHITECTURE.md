@@ -275,7 +275,7 @@ Public API (used by the watcher, the review server and the CLI):
 
 </details>
 
-1719 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
+1714 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
 
 ### `clipper/vodchat.py`
 
@@ -304,7 +304,7 @@ Past streams that start by themselves when clips run short (youtube.fill_from_pa
 
 New finished videos of the user's own streamers and of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any other. Those of the others have more rules: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down.
 
-365 lines. Uses: accounts, audience, config, fill, gameplay, growth, notify, platform_utils, sources, trends, vod. Used by: fill, growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
+366 lines. Uses: accounts, audience, config, fill, gameplay, growth, notify, platform_utils, sources, trends, vod. Used by: fill, growth, posting, review, vod. Tests that import it: test_fix_making, test_fix_posting, test_makers, test_trends_day.
 
 ### `clipper/imports.py`
 
@@ -941,7 +941,7 @@ Nothing here may stop a post: callers get an empty answer when something is wron
 
 </details>
 
-729 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, makers, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
+729 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, makers, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_pace, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
 
 ### `clipper/levels.py`
 
@@ -995,7 +995,7 @@ the user's own daily number, but never the platform ceiling.
 
 </details>
 
-1448 lines. Uses: accounts, audience, captions, config, fill, growth, instagram, levels, makers, notify, platform_utils, secrets, series, sources, storage, store, trends, watermark, youtube. Used by: __main__, cutter, fill, imports, instagram, levels, review, review_accounts, story. Tests that import it: test_any_audience, test_ask, test_audience, test_check, test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_methods, test_no_answer, test_old_data, test_pace, test_review_31, test_series, test_storage, test_thumbs, test_workflow.
+1458 lines. Uses: accounts, audience, captions, config, fill, growth, instagram, levels, makers, notify, platform_utils, secrets, series, sources, storage, store, trends, watermark, youtube. Used by: __main__, cutter, fill, imports, instagram, levels, review, review_accounts, story. Tests that import it: test_any_audience, test_ask, test_audience, test_check, test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_methods, test_no_answer, test_old_data, test_pace, test_review_31, test_series, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/youtube.py`
 
@@ -1040,7 +1040,7 @@ Standard library only. Binds to 127.0.0.1. Run with `serve(cfg, port=8765)`.
 
 </details>
 
-2146 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
+2148 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/review_accounts.py`
 

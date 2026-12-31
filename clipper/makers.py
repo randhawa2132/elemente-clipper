@@ -22,6 +22,7 @@ OWN_CLIPS = 5            # of a video of an own streamer: they go out like the c
 VIDEOS_A_DAY = 2         # of others in all, and one of each creator
 POSTS_A_DAY = 2          # on one account
 ONE_A_DAY = "another clip of this video went out less than 24 hours ago"
+FULL_DAY = f"{POSTS_A_DAY} clips from videos of big creators went out in 24 hours, which is the most"
 WELL = 0.1               # does well: this share of the creator's usual views for each day it is old, at least for one day
 LIST_DAYS = 8            # the trend run's list is used so long
 MAX_LOOKUPS = 4
@@ -243,14 +244,14 @@ def waits(cfg, store, acct: dict, clip: dict, now: float) -> str:
         return "there was no gameplay for the lower part, so most of the picture is cut off: look at it first"
     mine = [p for p in _posts(store, now - 30 * DAY) if p["account_id"] == acct["id"] and p["clip_id"] != clip["id"]]
     read = (store._run("SELECT MAX(read_wall) t FROM results", (), "one") or {"t": 0})["t"] or 0
-    if acct["platform"] == "youtube" and now - read > DAY and any(p["status"] == "posted" and p["at"] < now - DAY for p in mine):
+    if acct["platform"] == "youtube" and time.time() - read > DAY and any(p["status"] == "posted" and p["at"] < now - DAY for p in mine):
         return "Clipper could not read your channel for 24 hours, so it does not know if YouTube took one of these clips down"
     if not guest(ai):
         return ""
     last = [p for p in _today(store, acct["id"], now) if p["clip_id"] != clip["id"]]
     if any(p["vid"] == ai["maker"]["vid"] for p in last):
         return ONE_A_DAY
-    return f"{POSTS_A_DAY} clips from videos of big creators went out in 24 hours, which is the most" if len(last) >= POSTS_A_DAY else ""
+    return FULL_DAY if len(last) >= POSTS_A_DAY else ""
 
 
 # ---------------------------------------------------------------- finding a video

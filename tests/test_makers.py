@@ -204,6 +204,17 @@ def test_a_big_moment_of_a_live_stream_goes_first(w, cfg):
     assert posting.queue(cfg, w.acct(), w.store, w.now)[0][0]["id"] == big
 
 
+def test_a_plan_speaks_of_what_is_still_to_come(w, cfg):
+    a, b, c = maker(w, score=9), maker(w, "o0", OTHER, "Other", score=8), maker(w, "t0", "UC" + "t" * 22, "Third", score=7)
+    plan = posting.plan(cfg, w.acct(), w.store, w.now, w.now + DAY)
+    assert "at" in plan[a] and "at" in plan[b] and plan[c]["why"] == "2 other clips from videos of big creators go first, and that is the most for one day"
+    posted(w, b)
+    w.now += 20 * HOUR
+    seen(w)
+    ask = lambda later: makers.waits(cfg, w.store, w.acct(), w.store.get(a), w.now + later)      # noqa: E731
+    assert ask(25 * HOUR) == "", "our numbers were read just now, whatever hour the plan is at"
+
+
 def test_what_the_judge_flags_stays_held(w):
     assert w.why(maker(w, sensitive=True)) == posting.SENSITIVE
 

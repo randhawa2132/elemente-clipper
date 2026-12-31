@@ -17,7 +17,7 @@ from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 from httplib2 import Response, ServerNotFoundError
 
-from clipper import accounts, audience, notify, posting, storage, watermark, youtube
+from clipper import accounts, audience, growth, notify, posting, storage, watermark, youtube
 from clipper.config import write_json_atomic
 from clipper.store import ClipKept, Store
 
@@ -951,6 +951,52 @@ def test_the_plan_is_what_the_worker_then_does(world, monkeypatch, hour):
     assert [p["why"] for i, p in plan.items() if "why" in p and i != "weak"] == ["4 other clips of this streamer go first, and that is the most for one day"] * 4
 
 
+def test_what_you_ordered_goes_first_in_the_plan_too(world, monkeypatch):
+    monkeypatch.setattr(posting, "UPLOAD_S", 60)
+    w = world()
+    w.clip(id="mine")
+    w.clip(id="next", key="youtube-b")
+    w.store.queue_post("mine", "yt-a", "youtube")
+    at = posting.plan(w.cfg, w.acct(), w.store, w.now, w.now + DAY)["next"]["at"]
+    for w.now, sent in ((w.now, ["mine"]), (at - 2, ["mine"]), (at, ["mine", "next"])):
+        w.worker.tick()
+        assert [i for _t, i in w.sent] == sent
+
+
+def test_the_plan_knows_the_turn_of_the_others(world, monkeypatch):
+    """A runaway hit goes on, and this is the 1 in 5 for somebody else: that clip goes out after the smallest gap, before the usual time."""
+    w = world()
+    w.clip()
+    w.worker.tick()
+    monkeypatch.setattr(growth, "follows", lambda *a: {"youtube-a": {"run": True}})
+    monkeypatch.setattr(growth, "explores", lambda *a: True)
+    i = w.clip(key="youtube-b")
+    at = w.pace()["at"]
+    assert at == round(w.store.last_post("yt-a")["wall"] + 25 * 60) and posting.plan(w.cfg, w.acct(), w.store, at, at + DAY)[i]["at"] == at
+    for w.now, n in ((at - 2, 1), (at, 2)):
+        w.worker.tick()
+        assert len(w.sent) == n
+
+
+def test_a_plan_that_fails_says_so_and_is_made_again_after_a_minute(world, monkeypatch):
+    w, real = world(), posting.plan
+    i = w.clip()
+
+    def planned():
+        for _ in range(100):
+            got, newest = posting.planned(w.cfg, w.acct(), w.store, w.now, posting.queue(w.cfg, w.acct(), w.store, w.now), w.pace())
+            if newest:
+                return got[i]
+            time.sleep(0.02)
+    monkeypatch.setattr(posting, "plan", lambda *a: 1 / 0)
+    assert planned() == {"why": "the times could not be worked out, Clipper tries again"}
+    monkeypatch.setattr(posting, "plan", real)
+    w.now += 50
+    assert "why" in planned()
+    w.now += 15
+    assert planned() == {"at": w.now}
+
+
 def test_every_card_says_when_it_goes_out_or_why_not(cfg, api, monkeypatch):
     s = Store(cfg.db_path)
     accounts.add_youtube(cfg, name="A", account_id="yt-a", credentials_json="{}", mode="auto")
@@ -976,6 +1022,12 @@ def test_every_card_says_when_it_goes_out_or_why_not(cfg, api, monkeypatch):
     api.post("/api/accounts/yt-a", {"mode": "manual"})
     assert {p["why"] for p in page()["plan"].values()} == {"this account is on Manual"}
     assert page("uploaded")["plan"] == {}
+    api.post("/api/accounts/yt-a", {"enabled": False})
+    assert {p["why"] for p in page()["plan"].values()} == {"no account is connected and turned on"}
+    accounts.add_meta_connection(cfg, token="EAA" + "x" * 30, token_kind="system_user")
+    accounts.add_instagram(cfg, connection_id="meta-1", ig_user_id="1234567", username="me", mode="auto")
+    monkeypatch.setattr(accounts, "state", lambda *a: "connected")
+    assert "at" in page()["plan"]["c1"], "without YouTube the times of the next account"
 
 
 # ---------------------------------------------------------------- nothing goes out for a day

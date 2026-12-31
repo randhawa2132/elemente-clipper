@@ -683,8 +683,8 @@ class _Copy(Store):
         c.row_factory = sqlite3.Row
         return c
 
-    def played(self, clip_id, account_id, platform, at: float) -> None:
-        """As if this clip had gone out by itself at that time."""
-        self._run("INSERT OR REPLACE INTO posts(clip_id, account_id, platform, status, manual, created_wall, posted_wall, attempts) VALUES(?,?,?,'posted',0,?,?,1)",
-                  (clip_id, account_id, platform, at, at))
+    def played(self, clip_id, account_id, platform, at: float, manual: bool = False) -> None:
+        """As if this clip had gone out at that time."""
+        self._run("INSERT OR REPLACE INTO posts(clip_id, account_id, platform, status, manual, created_wall, posted_wall, attempts) VALUES(?,?,?,'posted',?,?,?,1)",
+                  (clip_id, account_id, platform, int(manual), at, at))
         self._run("UPDATE clips SET status='uploaded', uploaded_wall=? WHERE id=?", (at, clip_id))

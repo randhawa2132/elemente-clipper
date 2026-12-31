@@ -606,13 +606,18 @@ def next_slot(acct: dict, store, now: float | None = None, hot: bool = False, qu
     return at, held
 
 
+def _run_waits(acct: dict, store, follow: dict) -> set[str]:
+    """The streamer of the runaway hit, when it is the turn of the others: then one of those may go out early."""
+    return {k for k, v in follow.items() if v.get("run")} if growth.explores(store, acct["id"]) else set()
+
+
 def choose(cfg, acct: dict, store, now: float, auto: bool = True, rows=None) -> tuple[dict | None, bool]:
     """The clip that goes out by itself now: the best one, if possible of another streamer than the last post. And whether only a clip that goes
     ahead was wanted. The worker asks it, and plan() for the hours to come."""
     follow = growth.follows(store, now, audience.of(acct))
     first = now < next_slot(acct, store, now)[0]           # only for a hot clip
     part = now >= next_slot(acct, store, now, hot=True, quiet=True)[0]         # the promised part of a story may be early, but not in the quiet hours
-    run = {k for k, v in follow.items() if v.get("run")} if part and growth.explores(store, acct["id"]) else set()       # then it is the turn of the others
+    run = _run_waits(acct, store, follow) if part else set()
     spare = early(acct, store, now)
     ready = [r for r in (rank(cfg, acct, store, now) if rows is None else [(c, p) for c, p, why in rows if not why]) if (auto or wanted(r[0], acct["id"])) and (not first or spare(r[0]) and (growth.urgent(r[0], now, follow) or run and streamer_key(r[0]) not in run) or part and series.promised(store, r[0], acct["id"]))]
     ready = [r for r in ready if not store.same_moment(r[0]["id"])]           # claim_auto refuses it, and then nothing would go out
@@ -626,7 +631,8 @@ def _later(why: str) -> str:
     """A reason why a clip waits, said about the hours to come."""
     if why.startswith(FULL_STREAMER):
         return f"{why.removeprefix(FULL_STREAMER).split()[0]} other clips of this streamer go first, and that is the most for one day"
-    return "another clip of this video goes first, one a day" if why == makers.ONE_A_DAY else why
+    return {makers.ONE_A_DAY: "another clip of this video goes first, one a day",
+            makers.FULL_DAY: f"{makers.POSTS_A_DAY} other clips from videos of big creators go first, and that is the most for one day"}.get(why, why)
 
 
 def plan(cfg, acct: dict, store, start: float, end: float) -> dict[str, dict]:
@@ -634,6 +640,8 @@ def plan(cfg, acct: dict, store, start: float, end: float) -> dict[str, dict]:
     forward on a copy."""
     t, out, auto = start, {}, acct.get("mode") == "auto"
     with store.copy() as copy:
+        for i, r in enumerate(copy.queued_manual(acct["id"]), 1):           # what the user has ordered goes first
+            copy.played(r["clip_id"], acct["id"], acct["platform"], t + i * UPLOAD_S, manual=True)
         while t < end:
             if (at := next_slot(acct, copy, t, hot=True)[0]) > t:
                 t = at
@@ -672,12 +680,13 @@ def planned(cfg, acct: dict, store, now: float, rows, pc: dict) -> tuple[dict[st
         return made[2], True
 
     def make():
-        got = {}
+        when = now
         try:
             got = plan(cfg, acct, store, at, at + DAY)
         except Exception:  # noqa: BLE001  (the page works without it)
             log.exception("no plan for %s", acct["id"])
-        _plans[acct["id"]] = key, now, got
+            got, when = {c["id"]: {"why": "the times could not be worked out, Clipper tries again"} for c, _p, _why in rows}, now - 540       # in a minute
+        _plans[acct["id"]] = key, when, got
         _planning.discard(acct["id"])
     if acct["id"] not in _planning:
         _planning.add(acct["id"])
@@ -1374,7 +1383,8 @@ def pace(cfg, acct: dict, store, now: float | None = None, running: bool = True,
     manual_only = manual and not ready
     follow, spare = growth.follows(store, now, audience.of(acct)), early(acct, store, now)
     hot = any(not why and spare(c) and growth.urgent(c, now, follow) for c, _p, why in rows)
-    ahead = hot or any(not why and series.promised(store, c, acct["id"]) for c, _p, why in rows)
+    run = _run_waits(acct, store, follow)
+    ahead = hot or any(not why and (series.promised(store, c, acct["id"]) or run and spare(c) and streamer_key(c) not in run) for c, _p, why in rows)
     at, held = next_slot(acct, store, now, hot=ahead, quiet=not hot)
     paused, retry = float(rt.get("paused_until") or 0), float(rt.get("retry_wall") or 0)
     again = st == "error" and can_try(cfg, acct, now)
