@@ -254,3 +254,10 @@ def test_english_winners_stay_when_a_second_language_is_added():
 
 def test_a_name_is_not_found_inside_a_spanish_word():
     assert not niches.phrase_rx(["Ana"]).search("hasta mañana") and niches.phrase_rx(["Ana"]).search("Ana y Luis")
+
+
+def test_four_weeks_are_28_days_also_when_the_clocks_change():
+    from datetime import date, datetime
+    for at in (datetime(2026, 3, 25, 0, 30), datetime(2026, 11, 10, 23, 30), datetime(2026, 7, 1, 12, 0)):
+        a, b = (datetime.fromtimestamp(t, insights.PACIFIC).date() for t in insights._weeks(at.replace(tzinfo=insights.PACIFIC).timestamp()))
+        assert (b - a).days + 1 == 28 and (date(at.year, at.month, at.day) - b).days == insights.LATE_D

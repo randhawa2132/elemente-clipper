@@ -58,6 +58,9 @@ class Cancelled(vodchat.Cancelled):
     """The user cancelled the job."""
 
 
+STORY_TRIES = 3          # new tries of a job for its story when the AI gives no answer
+
+
 class Stopped(Cancelled):
     """The process is shutting down (job is requeued, or cancelled in foreground CLI mode)."""
 
@@ -1492,7 +1495,13 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
     from . import story
     if cfg.story.per_day and not maker:         # a story would be a second clip of the same video
         ctl.set(stage="Looking for moments that belong together")
-        story.from_vod(cfg, store, job["id"], vod_path, stamp_base + dl_start)
+        try:
+            story.from_vod(cfg, store, job["id"], vod_path, stamp_base + dl_start)
+        except cutter.NoAnswer as e:
+            if int(job.get("waits") or 0) >= STORY_TRIES:       # the clips are made: a job does not fail for its story
+                log.warning("%s: no story, the AI gave no answer: %s", job["id"], str(e)[:200])
+            else:
+                raise
     summary = {"job": job["id"], "url": meta["url"], "title": meta["title"], "streamer": display, "game": meta.get("game"),
                "range": [start, end], "download": dl["how"], "chat": chat_note, "candidates": n_by,
                "brain_scan": brain_extra["info"], "clips_made": len(made), "rejected": rejected, "skipped": skipped, "errors": errors,

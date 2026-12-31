@@ -133,7 +133,7 @@ def tale(cfg, monkeypatch):
     return box
 
 
-def test_a_story_is_not_lost_by_a_restart(cfg, tale):
+def test_a_story_is_not_lost_by_a_restart(cfg, tale, monkeypatch):
     def make(st):
         tale.stop.set()
         raise RuntimeError("the parts could not be joined: exit 255")
@@ -146,6 +146,9 @@ def test_a_story_is_not_lost_by_a_restart(cfg, tale):
     tale.stop.clear()
     tale.make = lambda st: 1 / 0
     assert tale.look() == [] and story.from_vod(cfg, st, "j", "v.mp4", 0.0) == 0, "a story that fails for itself is over"
+    monkeypatch.setattr(story, "look", lambda *a: (_ for _ in ()).throw(cutter.NoAnswer("down", False)))
+    with pytest.raises(cutter.NoAnswer):
+        story.from_vod(cfg, st, "j", "v.mp4", 0.0)
 
 
 def test_a_story_waits_for_the_answer_of_the_ai(cfg, tale, monkeypatch):
@@ -502,6 +505,25 @@ def test_the_last_room_in_the_library_is_not_overrun(world, monkeypatch):      #
     finder.act(world.cfg, world.store, {"action": "now"})
     world.tick()
     assert finder._total(world.store) == 8
+
+
+def test_a_paused_search_does_not_overrun_a_library_that_filled_up(world, monkeypatch):      # noqa: F811
+    from test_finder import one, video
+    monkeypatch.setattr(finder, "LIBRARY", 30)
+    one(world, video("a" * 11, secs=600))
+    real, n = gameplay.ingest, []
+
+    def ingest(cfg, store, ctl, job, work, check):
+        def twice(*a):
+            check(*a)                                   # the first look, saved; then the user's own videos came in
+            n.append(1)
+            monkeypatch.setattr(finder, "LIBRARY", finder._total(store) + 3)
+            return check(*a)
+        return real(cfg, store, ctl, job, work, twice)
+    monkeypatch.setattr(gameplay, "ingest", ingest)
+    finder.act(world.cfg, world.store, {"action": "now"})
+    world.tick()
+    assert n and finder._total(world.store) == 3
 
 
 def test_a_job_of_the_user_waits_for_one_idle_step(cfg, monkeypatch):

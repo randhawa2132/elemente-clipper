@@ -758,9 +758,15 @@ def fetch(cfg, store, ctl, job: dict, work: Path) -> dict:
             return (1, PIECES) if count > PIECES + 10 else None
         seen = work / "checked.json"                    # a paused job does not ask the AI again
         try:
-            return json.loads(seen.read_text(encoding="utf-8"))
+            parts, music, more = json.loads(seen.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pass
+        else:                                           # videos the user added meanwhile can have filled the library
+            here = len(_rows(store, "SELECT 1 FROM gameplay_pieces WHERE source_id=?", job["vid"]))
+            parts = parts[:max(here, LIBRARY - _total(store) + here)]
+            if not parts:
+                raise Later("The gameplay library is full.")
+            return parts, music, more
         parts = list(range(count))
         if not parted and count > 7 and not free:                    # longer videos: without intro and outro
             parts = parts[1:-1]

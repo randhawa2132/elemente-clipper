@@ -275,7 +275,7 @@ Public API (used by the watcher, the review server and the CLI):
 
 </details>
 
-1687 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
+1696 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
 
 ### `clipper/vodchat.py`
 
@@ -578,7 +578,7 @@ A story that leaves a question open is made as 2 or 3 videos instead (series.py)
 
 </details>
 
-944 lines. Uses: ai, audience, captions, check, clean, crash, cutter, hinglish, languages, names, niches, platform_utils, posting, senses, series, store, trends, vod. Used by: __main__, cutter, imports, vod. Tests that import it: test_crash, test_cut_faults, test_fix_making, test_imports, test_makers, test_no_answer, test_series, test_story, test_three_languages.
+946 lines. Uses: ai, audience, captions, check, clean, crash, cutter, hinglish, languages, names, niches, platform_utils, posting, senses, series, store, trends, vod. Used by: __main__, cutter, imports, vod. Tests that import it: test_crash, test_cut_faults, test_fix_making, test_imports, test_makers, test_no_answer, test_series, test_story, test_three_languages.
 
 ### `clipper/series.py`
 
@@ -662,7 +662,7 @@ Hooks: vod.VodWorker.run (idle), vod.run_job (fetch), review.py (view, act), con
 
 </details>
 
-1049 lines. Uses: ai, brain, config, cutter, fonts, gameplay, gemini, growth, platform_utils, senses, stock, storage, trends, vod. Used by: connect, review, vod. Tests that import it: test_cut_faults, test_finder, test_fix_making, test_gemini, test_stock.
+1055 lines. Uses: ai, brain, config, cutter, fonts, gameplay, gemini, growth, platform_utils, senses, stock, storage, trends, vod. Used by: connect, review, vod. Tests that import it: test_cut_faults, test_finder, test_fix_making, test_gemini, test_stock.
 
 ### `clipper/stock.py`
 
@@ -920,7 +920,7 @@ never 0. Nothing here touches the account's state: posting goes on whatever Goog
 
 </details>
 
-305 lines. Uses: accounts, audience, config, growth, platform_utils, secrets, setups, trends, viewers, youtube. Used by: growth, setups, trends. Tests that import it: test_any_audience, test_fix_research, test_insights, test_trends_niche.
+312 lines. Uses: accounts, audience, config, growth, platform_utils, secrets, setups, trends, viewers, youtube. Used by: growth, setups, trends. Tests that import it: test_any_audience, test_fix_research, test_insights, test_trends_niche.
 
 ### `clipper/growth.py`
 

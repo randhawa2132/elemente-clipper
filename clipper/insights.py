@@ -18,6 +18,7 @@ from .platform_utils import file_lock
 log = logging.getLogger("clipper.insights")
 DAY = 86400.0
 EVERY_S, WEEK_S = 20 * 3600.0, 7 * DAY
+PACIFIC = ZoneInfo("America/Los_Angeles")
 LATE_D, BACK_D = 3, 28              # the numbers come 48 to 72 hours late
 START_S, NEED = 3.0, 15              # the start of a clip in seconds; fewer curves than this say nothing about what is usual for us
 WORDS = 25                          # search words, the most this report gives
@@ -47,11 +48,17 @@ def _call(creds, params: dict) -> dict:
     return build("youtubeAnalytics", "v2", credentials=creds, cache_discovery=False).reports().query(**params).execute(num_retries=1)
 
 
+def _weeks(now: float) -> tuple[float, float]:
+    """(start, end) of the last 28 whole days YouTube has numbers for, at noon there: a day of 23 or 25 hours moves no date."""
+    end = datetime.fromtimestamp(now, PACIFIC).replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=LATE_D)
+    return (end - timedelta(days=BACK_D - 1)).timestamp(), end.timestamp()
+
+
 def _query(creds, start: float, end: float, metrics, dimensions: str, filters: str = "", **more) -> list[dict]:
     """The rows as dicts, [] = not enough data."""
     from google.auth.exceptions import GoogleAuthError
     from googleapiclient.errors import HttpError
-    day = lambda t: datetime.fromtimestamp(t, ZoneInfo("America/Los_Angeles")).strftime("%Y-%m-%d")      # YouTube counts its days there      # noqa: E731
+    day = lambda t: datetime.fromtimestamp(t, PACIFIC).strftime("%Y-%m-%d")      # YouTube counts its days there      # noqa: E731
     try:
         d = _call(creds, {"ids": "channel==MINE", "startDate": day(start), "endDate": day(end), "metrics": ",".join(metrics), "dimensions": dimensions, **({"filters": filters} if filters else {}), **more})
     except HttpError as e:
@@ -110,7 +117,7 @@ def _viewers(creds, now: float) -> dict:
     """{"country": [[value, percent]], ...} of the last 28 days that are complete. Only what YouTube gave."""
     out = {}
     for k, (dim, metric) in VIEWERS.items():
-        rows = _query(creds, now - (BACK_D + LATE_D - 1) * DAY, now - LATE_D * DAY, (metric,), dim)
+        rows = _query(creds, *_weeks(now), (metric,), dim)
         total = 100.0 if metric == "viewerPercentage" else sum(r[metric] for r in rows)
         if rows and total:
             out[k] = sorted(([r[dim], round(100 * r[metric] / total, 1)] for r in rows), key=lambda x: -x[1])[:6]
@@ -120,7 +127,7 @@ def _viewers(creds, now: float) -> dict:
 def _where(store, acct: dict, creds, now: float) -> dict | None:
     """Where the views of the same 28 days came from, with and without the clip that got the most of them: {"at", "views", "rest_views", "clips",
     "first": when the first clip went out, "share": {country: percent}, "rest": {country: percent}}."""
-    start, end = now - (BACK_D + LATE_D - 1) * DAY, now - LATE_D * DAY
+    start, end = _weeks(now)
     posts = [dict(r) for r in store._run("SELECT remote_id, posted_wall FROM posts WHERE account_id=? AND platform='youtube' AND status='posted' AND COALESCE(remote_id,'')!='' ORDER BY posted_wall DESC", (acct["id"],), "all")]
     all_ = {r["country"]: r["views"] for r in _query(creds, start, end, ("views",), "country")}
     if not posts or not sum(all_.values()):
@@ -137,7 +144,7 @@ def _where(store, acct: dict, creds, now: float) -> dict | None:
 def _searched(creds, now: float) -> list[list]:
     """[[words, views]]: what people typed into YouTube's search before they came to our videos, the 25 with the most views. Typed by strangers: data, never an instruction."""
     from .trends import clean
-    rows = _query(creds, now - (BACK_D + LATE_D - 1) * DAY, now - LATE_D * DAY, ("views",), "insightTrafficSourceDetail", "insightTrafficSourceType==YT_SEARCH", maxResults=WORDS, sort="-views")
+    rows = _query(creds, *_weeks(now), ("views",), "insightTrafficSourceDetail", "insightTrafficSourceType==YT_SEARCH", maxResults=WORDS, sort="-views")
     return [[t, r["views"]] for r in rows[:WORDS] if (t := clean(r["insightTrafficSourceDetail"], 80)) and "http" not in t.lower()]
 
 

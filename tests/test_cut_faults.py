@@ -484,3 +484,29 @@ def test_a_download_is_not_called_damaged_when_the_memory_is_full(cfg, tmp_path,
     with pytest.raises(gameplay.TryLater, match="memory"):
         finder._ffmpeg("-i", "x")
     assert re.search(r"pu\.killed\(r\.returncode\):\s+raise TryLater\(NO_MEMORY\)", Path(stock.__file__).read_text())
+
+
+@pytest.mark.parametrize("down", [2, 99])
+def test_the_story_of_a_past_stream_waits_for_the_ai_but_not_for_ever(cfg, past, monkeypatch, down):
+    store, told = Store(cfg.db_path), []
+    j, ids = past([120.0, 300.0])
+
+    def make(cfg, store, cid, c, *a):
+        store.add_clip(cid, c["key"], "x", "", "t", "", c["spike"], stream_key=c["key"])
+        return {"status": "pending", "score": 7, "title": "t"}
+
+    def tale(*a):
+        told.append(1)
+        if len(told) <= down:
+            raise cutter.NoAnswer("no answer", False)
+    monkeypatch.setattr(cutter, "analyse_and_render", make)
+    monkeypatch.setattr(story, "from_vod", tale)
+    real, off = time.time, [0.0]
+    monkeypatch.setattr(vod.time, "time", lambda: real() + off[0])
+    for _ in range(12):
+        if vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] != "queued":
+            break
+        off[0] += 4 * 3600
+    job = vod.get_job(cfg, j)
+    assert job["status"] == "done" and len(told) == min(down, vod.STORY_TRIES) + 1
+    assert {c["id"] for c in store.list("pending")} == set(ids) and "2 clips" in job["stage"]

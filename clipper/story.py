@@ -823,8 +823,8 @@ def look(cfg, store, windows: list[dict], extra_cols: dict | None = None) -> lis
 
 
 def from_vod(cfg, store, job_id: str, video: Path, base: float) -> int:
-    """At the end of a past-stream job, while its video is still there. base = wall time of the first second of the file. Raises only
-    vod.Stopped, when Clipper stops: then the job goes back in the queue and makes the story next time."""
+    """At the end of a past-stream job, while its video is still there. base = wall time of the first second of the file. Raises
+    vod.Stopped, when Clipper stops, and cutter.NoAnswer, when the AI is down: then the job goes back in the queue and makes the story next time."""
     try:
         if per_day(cfg) < 1:
             return 0
@@ -834,6 +834,8 @@ def from_vod(cfg, store, job_id: str, video: Path, base: float) -> int:
         if isinstance(e, cutter.ShutdownInterrupt) or _stop.is_set():
             from . import vod           # it imports this module
             raise vod.Stopped(str(e)) from e
+        if isinstance(e, cutter.NoAnswer):
+            raise
         log.warning("%s: no story from this past stream: %s", job_id, str(e)[:300])
         return 0
 
