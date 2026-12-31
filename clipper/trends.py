@@ -2331,7 +2331,7 @@ def _hits(store, own, aud: str) -> list[dict]:
     views this run read itself, else from the hourly results."""
     from . import growth
     done = [i["views"] for i in own if i["age_hours"] >= 24]
-    st, runs = growth.standing(store, aud=aud), growth.runs(store, time.time(), aud)
+    st, runs = growth.standing(store, time.time(), aud), growth.runs(store, time.time(), aud)
     over = {r["title"] for r in runs if r["over"]}
     usual = st["usual"] if st["n"] and not st["old"] else statistics.median(done) if len(done) >= growth.WIN_N else None
     now = [] if usual is None else [{"video_id": i["video_id"], "title": i["title"], "views": i["views"], "usual": round(usual), "hours": i["age_hours"]} for i in own
