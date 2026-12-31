@@ -409,6 +409,16 @@ def hit(w, views=24400, frozen=0.0, days=2.6):
     return cid
 
 
+def test_a_hit_that_was_never_measured_counts_when_it_was_made_after_the_repair(world):
+    """31 December: the best video of the channel (31,000 views in 18 hours) came from the old version, which did not look at the first seconds."""
+    w = world()
+    hit(w, frozen=None)
+    assert not growth.runs(w.store, w.now)
+    w.store._run("UPDATE posts SET features=json_set(features,'$.clean',json('true')) WHERE json_extract(features,'$.clean')=0", ())
+    w.now += HOUR
+    assert [r["views"] for r in growth.runs(w.store, w.now)] == [24400]
+
+
 @pytest.mark.parametrize("views, frozen, run", [(24400, 0.0, True), (999, 0.0, False), (24400, 1.2, False), (24400, None, False)])
 def test_a_runaway_hit_counts_at_once(world, views, frozen, run):
     w = world()

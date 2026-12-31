@@ -941,7 +941,7 @@ Nothing here may stop a post: callers get an empty answer when something is wron
 
 </details>
 
-725 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
+726 lines. Uses: audience, check, insights, levels, makers, series, trends. Used by: __main__, cutter, fill, finder, growth_page, insights, levels, message, posting, review, scout, trends. Tests that import it: test_fix_last, test_fix_posting, test_fix_research, test_growth, test_levels, test_makers, test_message, test_methods, test_review_31, test_scout, test_series, test_trends_day, test_trends_niche.
 
 ### `clipper/levels.py`
 
@@ -1052,7 +1052,7 @@ Review-server endpoints for accounts, sign-in, keys, posting and diagnostics. Ea
 
 HTML / CSS / JS of the Settings panel on the review page (kept apart from review.py's server code).
 
-1473 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
+1474 lines. Uses: nothing of ours. Used by: review. Tests that import it: test_setup_card, test_thumbs.
 
 ### `clipper/setups_page.py`
 

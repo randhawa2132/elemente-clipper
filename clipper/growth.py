@@ -456,7 +456,8 @@ def _runs(store, now: float, aud: str | None = None) -> list[dict]:
     usual, out = statistics.median(r["views"] for r in (clean if len(clean) >= RULE_N else rows)), {}
     for r in every:
         r["key"], f = str(r["k"] or "").removeprefix("vod-"), _json(r["features"])
-        if now - r["at"] > RUN_S + 3 * DAY or r["views"] <= max(BIG, RUN_X * usual) or not isinstance(f.get("frozen"), (int, float)) or f["frozen"] > check.LONGEST_OPEN:
+        still = f["frozen"] if isinstance(f.get("frozen"), (int, float)) else 0.0 if f.get("clean") else 9.0        # made after the repair, but never measured
+        if now - r["at"] > RUN_S + 3 * DAY or r["views"] <= max(BIG, RUN_X * usual) or still > check.LONGEST_OPEN:
             continue
         over = f.get("over") or (r["at"] + RUN_S if now >= r["at"] + RUN_S else 0)
         later = [x["views"] for x in rows if str(x["k"] or "").removeprefix("vod-") == r["key"] and x["at"] > r["at"] and _json(x["features"]).get("clean")][-RUN_N:]

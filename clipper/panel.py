@@ -672,9 +672,10 @@ $("#sa-found").onclick=async e=>{const b=e.target.closest("[data-found]");if(!b)
 async function askWaiting(key,{left:n,left_part}){if(!n||!confirm(`${n===1?"1 clip of this streamer still waits":n+" clips of this streamer still wait"} and can go out. Also reject ${n===1?"it":"them"}?${left_part?" The next part of a story goes as well, so that story stays without an end.":""}`))return;
  toast((await post("/api/streams",{action:"reject_waiting",key})).message)}
 // on or off goes to the server alone and at once; the row changes when the server has answered
-async function watch(tr,on){const key=tr.dataset.key,sw=tr.querySelector(".se");sw.checked=on;sw.disabled=true;
- try{const r=await post("/api/streams",{action:"update",key,changes:{enabled:on}});tr.h="";toast(r.message);gotStreams(r);await askWaiting(key,r)}
- catch(err){toast(err.message,true);sw.checked=!on;sw.disabled=false}}
+async function watch(tr,on){const key=tr.dataset.key,sw=tr.querySelector(".se"),had=tr.contains(document.activeElement),
+  back=()=>{if(had)$(`#st-body tr[data-key="${CSS.escape(key)}"] .se`)?.focus({preventScroll:true})};sw.checked=on;sw.disabled=true;
+ try{const r=await post("/api/streams",{action:"update",key,changes:{enabled:on}});tr.h="";toast(r.message);gotStreams(r);back();await askWaiting(key,r)}
+ catch(err){toast(err.message,true);sw.checked=!on;sw.disabled=false;back()}}
 $("#st-body").addEventListener("input",e=>{const tr=e.target.closest("tr");if(!tr||e.target.matches(".se"))return;tr.classList.add("dirty");tr.querySelector("[data-a=save]").disabled=false});
 $("#st-body").addEventListener("change",e=>{if(e.target.classList.contains("sl")&&e.target.value==="__other"){const c=prompt("Language code (for example es):","");const v=(c||"").trim().toLowerCase();
   if(/^[a-z]{2,3}$/.test(v)){e.target.insertAdjacentHTML("afterbegin",`<option value="${esc(v)}">${esc(v)}</option>`);e.target.value=v}else{e.target.value="en"}}
