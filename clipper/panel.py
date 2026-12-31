@@ -1436,7 +1436,7 @@ function slide(c){
  const extra=document.createElement("div");extra.style.display="contents";extra.innerHTML=brainHtml(c)+sensesHtml(c);ov.append(extra);
  if(c.sensitive)ov.append(mk("div","warnb","Check before posting: "+(c.sensitive_reason||"flagged")));
  if(c.fault)ov.append(mk("div","err","This clip has a fault: "+c.fault+"."));
- else if(c.held&&!(c.sensitive&&c.held.startsWith("sensitive")))ov.append(mk("div","held",(c.held.startsWith("Check")?"":"Held: ")+c.held));
+ else{const w=document.createElement("div");w.style.display="contents";w.innerHTML=whenHtml(c);ov.append(w)}
  if(c.error)ov.append(mk("div","err",c.error));
  const pc=document.createElement("div");pc.style.display="contents";pc.innerHTML=postChips(c);ov.append(pc);
  const row=mk("div","row");

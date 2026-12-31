@@ -21,6 +21,7 @@ CLIPS = 3                # of one video, at most: more could not go out while th
 OWN_CLIPS = 5            # of a video of an own streamer: they go out like the clips of a stream
 VIDEOS_A_DAY = 2         # of others in all, and one of each creator
 POSTS_A_DAY = 2          # on one account
+ONE_A_DAY = "another clip of this video went out less than 24 hours ago"
 WELL = 0.1               # does well: this share of the creator's usual views for each day it is old, at least for one day
 LIST_DAYS = 8            # the trend run's list is used so long
 MAX_LOOKUPS = 4
@@ -248,7 +249,7 @@ def waits(cfg, store, acct: dict, clip: dict, now: float) -> str:
         return ""
     last = [p for p in _today(store, acct["id"], now) if p["clip_id"] != clip["id"]]
     if any(p["vid"] == ai["maker"]["vid"] for p in last):
-        return "another clip of this video went out less than 24 hours ago"
+        return ONE_A_DAY
     return f"{POSTS_A_DAY} clips from videos of big creators went out in 24 hours, which is the most" if len(last) >= POSTS_A_DAY else ""
 
 

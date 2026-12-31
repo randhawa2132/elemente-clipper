@@ -655,6 +655,7 @@ def test_a_free_place_needs_no_question(world, phone):
     w = world()
     listen(w)
     full(w, 12)
+    w.now = max(w.now, posting.next_slot(w.acct(), w.store, w.now)[0] - 600)       # the next post is near, whatever gap was drawn
     w.clip("youtube-star", 8.0), w.clip("youtube-b", 5.0)
     posting.tell_no_place(w.cfg, w.acct(), w.store, w.now)
     assert not got

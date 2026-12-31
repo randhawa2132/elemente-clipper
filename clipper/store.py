@@ -1,6 +1,7 @@
 """SQLite clip queue. One connection per call, guarded by a lock."""
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import threading
@@ -143,6 +144,16 @@ class Store:
         c = sqlite3.connect(self.path, timeout=30)
         c.row_factory = sqlite3.Row
         return c
+
+    @contextlib.contextmanager
+    def copy(self):
+        """A copy in memory, to try out what would happen. One at a time: growth.py keeps its answers under the name of the file."""
+        with _copying:
+            c = _Copy(self)
+            try:
+                yield c
+            finally:
+                c.base.close()
 
     def _run(self, sql, args=(), fetch=None):
         with self.lock:
@@ -543,8 +554,8 @@ class Store:
         return out
 
     def last_post(self, account_id) -> dict | None:
-        """{wall, key} of the newest counted post; key = the clip's stream key."""
-        r = self._run(f"SELECT {POST_WALL} wall, (SELECT COALESCE(stream_key, channel) FROM clips WHERE id=clip_id) key "
+        """{wall, clip, key} of the newest counted post; key = the clip's stream key."""
+        r = self._run(f"SELECT {POST_WALL} wall, clip_id clip, (SELECT COALESCE(stream_key, channel) FROM clips WHERE id=clip_id) key "
                       f"FROM posts WHERE account_id=? AND {COUNTED} ORDER BY wall DESC LIMIT 1", (account_id,), "one")
         return dict(r) if r else None
 
@@ -655,3 +666,25 @@ class Store:
 
     def drop_queued(self, clip_id, account_id):
         self._run("DELETE FROM posts WHERE clip_id=? AND account_id=? AND status='queued'", (clip_id, account_id))
+
+
+_copying = threading.Lock()
+
+
+class _Copy(Store):
+    def __init__(self, store: Store):
+        self.path, self.lock = "file:copy?mode=memory&cache=shared", threading.Lock()
+        self.base = self._conn()                # the copy lives as long as this connection
+        with contextlib.closing(store._conn()) as c:
+            c.backup(self.base)
+
+    def _conn(self):
+        c = sqlite3.connect(self.path, timeout=30, uri=True)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def played(self, clip_id, account_id, platform, at: float) -> None:
+        """As if this clip had gone out by itself at that time."""
+        self._run("INSERT OR REPLACE INTO posts(clip_id, account_id, platform, status, manual, created_wall, posted_wall, attempts) VALUES(?,?,?,'posted',0,?,?,1)",
+                  (clip_id, account_id, platform, at, at))
+        self._run("UPDATE clips SET status='uploaded', uploaded_wall=? WHERE id=?", (at, clip_id))
