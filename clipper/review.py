@@ -1935,10 +1935,10 @@ function card(c){
  ${postChips(c)}
  ${more?`<div class="more-info">${more}</div>`:""}
  <div class="row">${btns.join("")}</div></div></article>`}
-// after an update the open page is the old one: it loads itself again once, but never while something is typed, watched or set here
+// after an update the open page is the old one: it loads itself again once, but only when nothing is lost by it: no text, search, filter, choice, open box or running video
 const pageId="@@PAGE@@";let again="";try{again=sessionStorage.getItem("again")||""}catch(e){}
-function renew(id){const b=document.body,a=document.activeElement;
- if(id===pageId||id===again||b.classList.contains("cp")||a&&a.matches("input,textarea,select")||$(".card.dirty")||[...document.querySelectorAll("video")].some(v=>!v.paused))return false;
+function renew(id){const a=document.activeElement;
+ if(id===pageId||id===again||drafts.size||svSel.size||q||onlyB||onlyS||onlyR||onlyL||popId||$("body.cp")||a&&a.matches("input,textarea,select")||[...document.querySelectorAll("video")].some(v=>!v.paused))return false;
  try{sessionStorage.setItem("again",id)}catch(e){return false}
  location.reload();return true}
 async function load(force){
