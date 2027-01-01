@@ -337,9 +337,9 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, 
     # no webcam: where the face was once, or a corner that showed one twice. Somebody who walks around is not there for long, so a large face in the
     # whole picture comes first
     guess = found and found[0] and not (cam and edges)
-    rows, near = [], lambda t: max(0.0, 1 - abs(t - at) / 6)
+    near = lambda t: max(0.0, 1 - abs(t - at) / 6)      # noqa: E731
     for spots in (((None,), found) if guess else (found,) if found else ((None,), _THIRDS)) if faces_work else ():
-        moving = spots is not found         # nobody sits at one place: a person who walks around, or a game without a webcam
+        rows, moving = [], spots is not found         # nobody sits at one place: a person who walks around, or a game without a webcam
         for im, f, t in zip(ims, files, times):
             for face in (x for part in spots for x in _look(im, part, root)):
                 x, y, w, h = face["box"]
@@ -348,12 +348,11 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, 
                     continue
                 if (out := _outside(face["box"], cam, im.size) if edges and cam else 0.0) < NO_EYES:
                     rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t), out, im])
-        if rows:
-            break
-    if rows:
+        if not rows:
+            continue
         big, clear = max(r[2] for r in rows), np.median([r[3] for r in rows]) or 1.0
 
-        def points(r):
+        def points(r, big=big, clear=clear):
             f = r[1]
             blink = 0.5 if f["open"] < 0.45 and f["how"] < 0.4 else 0.0          # laughing people close their eyes, that is fine
             return (f["how"] + 0.3 * f["open"] + 0.25 * (1 - f["turn"]) + 0.35 * min(1.4, r[3] / clear) + 0.4 * r[2] / big + 0.15 * r[4] - blink
@@ -361,6 +360,8 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, 
         best = next((r for r in sorted(rows, key=points, reverse=True) if _again(r[1], r[6], root)), None)
         if best and (not best[0]["cam"] or best[1]["how"] >= FLAT):
             return best[0]
+        if best:            # a webcam without any expression: then rather the game. Not even one real face: look at the next place
+            break
     vals = []
     for im, f, t in zip(ims, files, times):
         a = np.asarray(im.resize((160, 90)), np.float32)

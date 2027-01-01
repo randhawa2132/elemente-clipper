@@ -495,6 +495,9 @@ def test_a_place_that_is_only_a_guess_does_not_hide_a_large_face(tmp_path, monke
     assert thumbs.pick(files, list(range(12)), 0.0, place)["t"] == 7
     if place:
         assert thumbs.pick(files, list(range(12)), 0.0, place, edges=True)["t"] in (0, 2, 4), "a webcam stays where it is"
+    with monkeypatch.context() as m:
+        m.setattr(thumbs, "_again", lambda face, *a: face["box"][3] != 100)          # from nearer the large one is no face: then the place is asked
+        assert thumbs.pick(files, list(range(12)), 0.0, place)["face"] == (20, 200, 50, 60)
     monkeypatch.setattr(thumbs, "_look", lambda *a: look(*a, big=50))          # a small one in the whole picture: the place stays
     assert thumbs.pick(files, list(range(12)), 0.0, place)["t"] in (0, 2, 4)
 
