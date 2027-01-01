@@ -130,7 +130,7 @@ def parse_vod_url(url: str) -> dict:
     host = re.sub(r"^(www\.|m\.|music\.|gaming\.)", "", (u.hostname or "").lower())
     parts = [p for p in u.path.split("/") if p]
     qs = parse_qs(u.query)
-    if host.endswith("twitch.tv"):
+    if srcmod.on_site(host, "twitch.tv"):
         vid = ""
         if len(parts) >= 2 and parts[0] == "videos":
             vid = parts[1]
@@ -140,7 +140,7 @@ def parse_vod_url(url: str) -> dict:
             raise ValueError("that is not a Twitch VOD link (expected twitch.tv/videos/<id>); for a live channel "
                              "add it under `streams` in config.toml instead")
         return {"platform": "twitch", "vid": vid, "channel": "", "url": f"https://www.twitch.tv/videos/{vid}"}
-    if host.endswith("kick.com"):
+    if srcmod.on_site(host, "kick.com"):
         vid = qs.get("video", [""])[0]
         if not vid and len(parts) >= 3 and parts[1] == "videos":
             vid, chan = parts[2], parts[0]
@@ -154,7 +154,7 @@ def parse_vod_url(url: str) -> dict:
         return {"platform": "kick", "vid": vid.lower(), "channel": chan.lower(),
                 "url": f"https://kick.com/{chan.lower()}/videos/{vid.lower()}" if chan
                 else f"https://kick.com/video/{vid.lower()}"}
-    if host.endswith("youtube.com") or host == "youtu.be":
+    if srcmod.on_site(host, "youtube.com") or host == "youtu.be":
         vid = ""
         if host == "youtu.be" and parts:
             vid = parts[0]

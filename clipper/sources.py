@@ -61,6 +61,11 @@ def _safe(s: str) -> str:
     return re.sub(r"[^a-z0-9._-]+", "_", s.lower()).strip("_.-") or "stream"
 
 
+def on_site(host: str, *sites: str) -> bool:
+    """host is one of the sites or a part of it: m.youtube.com is YouTube, notyoutube.com is not."""
+    return any(host == s or host.endswith("." + s) for s in sites)
+
+
 def _norm(u: str) -> str:
     return re.sub(r"^https?://(www\.|m\.)?", "", u.strip().lower()).rstrip("/")
 
@@ -83,18 +88,18 @@ def parse_source(raw: str, names: dict | None = None) -> Source:
     host = (u.hostname or "").lower()
     host = re.sub(r"^(www\.|m\.|music\.|gaming\.)", "", host)
     parts = [p for p in u.path.split("/") if p]
-    if host.endswith("twitch.tv"):
+    if on_site(host, "twitch.tv"):
         if not parts:
             raise ValueError(f"no twitch channel in {raw}")
         h = parts[0].lower()
         src = Source("twitch", h, f"twitch-{_safe(h)}", f"https://www.twitch.tv/{h}",
                      f"https://www.twitch.tv/{h}", "twitch")
-    elif host.endswith("kick.com"):
+    elif on_site(host, "kick.com"):
         if not parts:
             raise ValueError(f"no kick channel in {raw}")
         h = parts[0].lower()
         src = Source("kick", h, f"kick-{_safe(h)}", f"https://kick.com/{h}", f"https://kick.com/{h}", "kick")
-    elif host.endswith("youtube.com") or host == "youtu.be":
+    elif on_site(host, "youtube.com") or host == "youtu.be":
         qs = parse_qs(u.query)
         if host == "youtu.be" and parts:
             vid = parts[0]
@@ -179,7 +184,7 @@ _orig_getaddrinfo = socket.getaddrinfo
 def _yt_ipv4_getaddrinfo(host, port, family=0, *args, **kwargs):
     h = host.decode("ascii", "replace") if isinstance(host, bytes) else str(host or "")
     h = h.lower().rstrip(".")
-    if family == socket.AF_UNSPEC and any(h == d or h.endswith("." + d) for d in _YT_HOSTS):
+    if family == socket.AF_UNSPEC and on_site(h, *_YT_HOSTS):
         family = socket.AF_INET
     return _orig_getaddrinfo(host, port, family, *args, **kwargs)
 
@@ -244,7 +249,7 @@ def yt_cookie_pairs() -> list[tuple[str, str]]:
             if len(f) < 7:
                 continue
             domain, exp, name, value = f[0].lstrip(".").lower(), f[4], f[5], f[6].strip()
-            if not (domain.endswith("youtube.com") or domain.endswith("google.com")) or not name:
+            if not on_site(domain, "youtube.com", "google.com") or not name:
                 continue
             try:
                 if int(float(exp or 0)) and int(float(exp)) < now:

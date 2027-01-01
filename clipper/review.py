@@ -283,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             given = next((v for k, v in pairs if k == "key"), "")
             if given and hmac.compare_digest(given.encode(), self.server.ui_key.encode()):
                 rest = urlencode([(k, v) for k, v in pairs if k != "key"])
-                loc = "/" + path.lstrip("/") + ("?" + rest if rest else "")
+                loc = "/" + path.lstrip("/\\") + ("?" + rest if rest else "")      # browsers read "//" and "/\" as another website
                 # Max-Age keeps the cookie across browser restarts (a bare session cookie is dropped
                 # on close, which looked like the login "not working"). Secure only when served over
                 # HTTPS via the reverse proxy, so plain http://127.0.0.1 keeps working.

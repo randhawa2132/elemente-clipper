@@ -183,7 +183,7 @@ One recorder, one chat reader and one detector for each streamer.
 
 Stream sources: URL parsing, live metadata (game / title / display name), SEO keyword matching.
 
-413 lines. Uses: config, niches, platform_utils. Used by: __main__, ai, config, cutter, fill, kickchat, makers, names, posting, review, scout, streamset, vod, vodchat, youtube, ytchat, ytproxy. Tests that import it: test_fix_making, test_gameplay.
+418 lines. Uses: config, niches, platform_utils. Used by: __main__, ai, config, cutter, fill, kickchat, makers, names, posting, review, scout, streamset, vod, vodchat, youtube, ytchat, ytproxy. Tests that import it: test_fix_making, test_gameplay, test_key_routes.
 
 ### `clipper/streamset.py`
 
@@ -275,7 +275,7 @@ Public API (used by the watcher, the review server and the CLI):
 
 </details>
 
-1714 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
+1714 lines. Uses: audience, audio, brain, config, crash, cutter, fill, finder, gameplay, imports, makers, message, niches, platform_utils, scout, sources, spikes, store, story, vodchat, ytchat, ytproxy. Used by: __main__, fill, finder, gameplay, imports, makers, review, selftest, setups, story. Tests that import it: test_any_audience, test_crash, test_cut_faults, test_fill, test_finder, test_fix_last, test_fix_making, test_fix_words, test_gameplay, test_imports, test_judge, test_key_routes, test_makers, test_methods, test_no_answer, test_setups, test_stock, test_story, test_transcripts.
 
 ### `clipper/vodchat.py`
 
