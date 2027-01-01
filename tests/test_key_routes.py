@@ -1,9 +1,12 @@
 """The Anthropic key routes mirror the write-only YouTube key pattern: the key goes in, is never returned."""
 from __future__ import annotations
 
+import http.client
 import json
 
-from clipper import ai, secrets
+import pytest
+
+from clipper import ai, secrets, sources, vod
 
 KEY = "sk-ant-api03-" + "Zq8Xw7Vv6Uu5Tt4Ss3Rr2Pp1Oo" * 2
 
@@ -95,3 +98,25 @@ def test_a_new_secret_wins_when_the_keychain_did_not_take_it(cfg, monkeypatch):
     open_[0] = True
     secrets.set("key:youtube_api", "newer-value-3")
     assert secrets.get("key:youtube_api") == chain["key:youtube_api"] == "newer-value-3" and secrets._file_get("key:youtube_api") is None
+
+
+@pytest.mark.parametrize("path", ["/", "/accounts", "//evil.example/a", "/\\evil.example/a", "/\\/\\evil.example", "///evil.example"])
+def test_the_sign_in_link_never_leads_to_another_website(api, path):
+    c = http.client.HTTPConnection(api.base.removeprefix("http://"), timeout=20)
+    c.request("GET", f"{path}?key={api.srv.ui_key}&a=1")
+    r = c.getresponse()
+    to = r.getheader("Location")
+    assert r.status == 302 and api.srv.ui_key not in to and to.endswith("?a=1")
+    assert to.startswith("/") and to[1] not in "/\\"
+
+
+def test_a_website_that_only_sounds_like_youtube_is_not_youtube():
+    for host in ("youtube.com", "www.youtube.com", "m.youtube.com", "gaming.youtube.com"):
+        assert sources.parse_source(f"https://{host}/@carry").platform == "youtube"
+        assert vod.parse_vod_url(f"https://{host}/watch?v=abcdefghijk")["platform"] == "youtube"
+    for host, rest in (("notyoutube.com", "@carry"), ("faketwitch.tv", "carry"), ("evilkick.com", "carry"), ("youtube.com.evil.example", "@carry")):
+        assert sources.parse_source(f"https://{host}/{rest}").platform not in ("youtube", "twitch", "kick")
+    for url in ("https://notyoutube.com/watch?v=abcdefghijk", "https://faketwitch.tv/videos/123456", "https://evilkick.com/video/12345678-1234-1234-1234-123456789012"):
+        with pytest.raises(ValueError):
+            vod.parse_vod_url(url)
+

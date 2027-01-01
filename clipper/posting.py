@@ -39,8 +39,7 @@ FULL_STREAMER = "this streamer already has"
 KEPT = 0.15                 # of the daily number: 3 of 20 places only for strong clips, while others would go out ahead of their time
 FULL_PAUSE_S = 3600.0       # the channel's own upload limit: tried again every hour
 FAR_BEHIND = 0.6            # under this part of the daily number in 24 hours, posts come faster (a fresh start, or after a time without internet)
-USUAL_A_DAY = 4          # posts a day of one streamer, whatever the account allows: only hot clips and a streamer whose clip is doing well get the account's number
-FOLLOW_MORE = 10         # posts a day more for a streamer whose clip is doing well: with 4, a replay of 29 December left out clips that got 1,804 and 2,884 views
+FOLLOW_MORE = 10         # posts a day more for a big moment, which the other clips of the day must not block, and for a streamer whose clip is doing well: with 4, a replay of 29 December left out clips that got 1,804 and 2,884 views
 FEW = 3                  # past streams start when fewer clips than this can go out now (fill.py)
 MIN_SCORE = 5.0          # never posted by itself below this, whatever the account says
 MIN_GAP_MIN = 25.0       # between two automatic posts on YouTube, whatever the account says
@@ -471,7 +470,7 @@ def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, 
             pass                                 # promised to the viewers: only its gap and the account's gap hold it
         elif ok and (kept and free < 1 or 1 < size <= cap and free < size):
             why = "there is no room left today for all parts of this story" if size > 1 else "the last posts of the day are kept for the next part of a story"
-        elif ok and c.get("origin") != "tiktok" and per.get(key, 0) >= (limit := share if follow.get(key, {}).get("run") else min(most + FOLLOW_MORE, share) if key in follow else most if growth.hot(c, c.get("created_wall") or now, follow) else min(most, USUAL_A_DAY)):       # hot when it was made: a big moment that had to wait stays one
+        elif ok and c.get("origin") != "tiktok" and per.get(key, 0) >= (limit := share if follow.get(key, {}).get("run") else min(most + FOLLOW_MORE, share) if key in follow or growth.hot(c, c.get("created_wall") or now, follow) else min(most, share)):       # hot when it was made: a big moment that had to wait stays one
             why = f"{FULL_STREAMER} {limit} posts in 24 hours"
         elif ok and down and c.get("origin") != "tiktok" and (c.get("created_wall") or 0) > float(down) - 1800 and not ai.get("heard") and not growth.hot(c, now, follow):
             why = "it was made while captions did not work, so it waits until they do"

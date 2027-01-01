@@ -874,10 +874,10 @@ def _dedupe_queries(qs, drop: set[str] | None = None, keep: set[str] | None = No
     return out
 
 
-def _query_log(cfg) -> list[dict]:
+def _query_log(cfg, name: str = "queries.jsonl") -> list[dict]:
     rows = []
     try:
-        for ln in _p(cfg, "queries.jsonl").read_text(encoding="utf-8").splitlines()[-4000:]:
+        for ln in _p(cfg, name).read_text(encoding="utf-8", errors="replace").splitlines()[-4000:]:
             with contextlib.suppress(ValueError):
                 r = json.loads(ln)
                 if isinstance(r, dict):
@@ -1025,6 +1025,7 @@ def plan_queries(cfg, profile: dict, prev_winners: list[dict], use_ai: bool, ext
 
 # ---------------------------------------------------------------------------------------------- collect (no AI except the planner)
 FEED_RETRY_PAUSE_S = 20.0
+STUCK_S = 28 * 3600          # research runs once a day: after this time the third try has failed as well
 
 
 def _fetch_feed(row: dict) -> tuple[dict, dict | None, str]:
@@ -2831,7 +2832,11 @@ def _trim_item(it: dict) -> dict:
 def _notify(cfg, event: str, title: str, message: str) -> None:
     try:
         from . import notify
-        notify.send(cfg, event, title, message[:220])
+        # the next try comes after 3 hours and mostly helps: the phone hears of it when nothing has worked for STUCK_S, counted from the last good run, or from the first try
+        runs = [(t, r.get("status") not in ("error", "rejected", "reverted")) for r in _query_log(cfg, "history.jsonl") if (t := parse_ts(r.get("ran_at")))]
+        since = max((t for t, ok in runs if ok), default=0) or min((t for t, _ok in runs), default=time.time())
+        stuck = event == "trends_failed" and time.time() - since > STUCK_S
+        notify.send(cfg, event, title, message[:220], phone=stuck and f"It has not worked for more than a day. Clipper goes on with the plan it has and keeps trying. Reason: {message[:220]}")
     except Exception:  # noqa: BLE001
         log.debug("trend notification failed", exc_info=True)
 
@@ -2970,7 +2975,7 @@ def _run_locked(cfg, store, use_ai, apply) -> dict:
     elif res["status"] == "proposed":
         _notify(cfg, "trends_updated", "Playbook update ready to review", res["summary"] or "Open Settings > Trends.")
     elif res["status"] in ("error", "rejected"):
-        _notify(cfg, "trends_failed", "Trend radar problem", res["error"] or "The run did not finish.")
+        _notify(cfg, "trends_failed", "The daily research failed", res["error"] or "The run did not finish.")
     return res
 
 
@@ -3184,7 +3189,10 @@ class TrendRadar(threading.Thread):
                 continue
             except Exception as e:  # noqa: BLE001
                 log.exception("trend radar crashed (the watcher keeps going)")
-                _notify(self.cfg, "trends_failed", "Trend radar problem", f"{e.__class__.__name__}: {str(e)[:160]}")
+                why = f"{e.__class__.__name__}: {str(e)[:160]}"
+                with contextlib.suppress(OSError):
+                    _history(self.cfg, {"ran_at": now_iso(), "status": "error", "error": why})      # _notify counts from the first try
+                _notify(self.cfg, "trends_failed", "The daily research failed", why)
 
 
 def status_line(cfg) -> str:

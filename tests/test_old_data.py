@@ -80,3 +80,14 @@ def test_prompt_and_answer_have_no_burned_in_text(cfg):
                      "reactions": [{"t": 12, "text": "AIM"}], "headline": ["y"]}, _ctx(), cfg)
     assert not {"premise", "hook", "headline", "reactions", "mood", "meme_caption"} & set(d)
     assert d["payoff"] == pytest.approx(d["start"] + 0.3 * (d["end"] - d["start"]), abs=0.02)
+
+
+def test_the_page_names_the_longest_clip_of_the_niche_only_when_it_counts(api, cfg):
+    """A shortest clip over the limit of the niche switches that limit off (niches.clip_limits)."""
+    pack = niches.get(cfg)
+    top = int(pack.get("clip", "max_seconds"))
+    assert json.loads(api.get("/api/settings")[1])["longest"] == {"niche": pack.name, "seconds": top}
+    longer = {"clip": {"min_seconds": top, "max_seconds": 180}}
+    assert api.post("/api/settings", longer)[0] == 200
+    assert json.loads(api.get("/api/settings")[1])["longest"] is None
+

@@ -324,7 +324,7 @@ HTML = r"""
   </div></div>
  <div class="sub"><h3>Clip length</h3><div class="cgrid">
   <div class="fld"><label for="l-min">Shortest clip (seconds)</label><input type="number" id="l-min" min="3" max="60"></div>
-  <div class="fld"><label for="l-max">Longest clip (seconds)</label><input type="number" id="l-max" min="10" max="180"></div>
+  <div class="fld"><label for="l-max">Longest clip (seconds)</label><input type="number" id="l-max" min="10" max="180"><div class="help" id="l-top"></div></div>
  </div></div>
  <div class="sub"><h3>Loudness</h3><div class="cgrid">
   <div class="fld"><span class="lab">Clip sound</span><label class="chk"><input type="checkbox" id="a-ln"> Same loudness for every clip</label></div>
@@ -538,7 +538,7 @@ async function loadAll(){await loadNiches().catch(e=>toast(e.message,true));awai
 // ---------- settings sections
 function fillSettings(){
  const s=S.settings;
- $("#l-cap").checked=!!s.captions.enabled;$("#l-size").value=s.captions.font_size;$("#l-mins").value=s.captions.minutes_a_month||0;$("#l-used").textContent=(S.minutes||{}).used+" minutes used this month."; $("#a-ln").checked=!!s.audio.loudnorm;$("#l-min").value=s.clip.min_seconds;$("#l-max").value=s.clip.max_seconds;
+ $("#l-cap").checked=!!s.captions.enabled;$("#l-size").value=s.captions.font_size;$("#l-mins").value=s.captions.minutes_a_month||0;$("#l-used").textContent=(S.minutes||{}).used+" minutes used this month."; $("#a-ln").checked=!!s.audio.loudnorm;$("#l-min").value=s.clip.min_seconds;$("#l-max").value=s.clip.max_seconds;$("#l-top").textContent=S.longest?`${S.longest.niche}: never longer than ${S.longest.seconds} seconds, also when the number here is higher.`:"";
  $("#gp-vol").value=Math.round(s.gameplay.volume*100);$("#o-gp-vol").textContent=val("#gp-vol")+"%";$("#gf-days").value=s.gameplay.find_days;$("#gf-at").value=s.gameplay.find_at;
  $("#i-launch").checked=!!s.ai.launch_mode;$("#i-min").value=s.ai.min_score;
  $("#i-mention").checked=s.youtube.mention_channels!==false;$("#v-fill").checked=s.youtube.fill_from_past!==false;$("#v-makers").checked=s.youtube.big_creators!==false;
@@ -1069,7 +1069,7 @@ function buildSettings(a){
  adv.append(
    fld("min_gap_min","Shortest time between posts (minutes)",gmin),
    fld("max_gap_min","Longest time between posts (minutes)",gmax,"Clipper picks a random time between the two, shorter when it is behind."),
-   fld("per_streamer_daily","Most posts a day from one streamer",psd,"Live and past streams count together. After 4 clips in 24 hours only big moments of this streamer still go out. A streamer who is doing well gets 10 more."),
+   fld("per_streamer_daily","Most posts a day from one streamer",psd,"Live and past streams count together. Big moments, and a streamer who is doing well, may go up to 10 over it."),
    fld("ramp","Slow start (posts a day for week 1, week 2, ...)",ramp,"The last number stays. Empty = no slow start."),
    fld("ramp_start","Slow start begins on",rst,"Empty = the day of the first post."),
    fld("max_age_hours","Oldest clip to post (hours)",age),

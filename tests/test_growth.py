@@ -143,20 +143,20 @@ def test_a_hot_clip_goes_out_in_the_quiet_hours_and_a_usual_one_waits(world):
     assert [i for _t, i in w.sent] == [hot, usual]
 
 
-def test_usual_clips_of_one_streamer_stop_at_four_a_day(world, monkeypatch):
+def test_clips_of_one_streamer_stop_at_the_number_of_the_account_and_never_block_a_big_moment(world, monkeypatch):
     w = world(per_streamer_daily=8)
     for _ in range(12):
         w.clip("youtube-a", 6)
     w.run(0.8)
-    assert len(w.sent) == 4 and any("already has 4 posts" in why for *_x, why in posting.queue(w.cfg, w.acct(), w.store, w.now))
+    assert len(w.sent) == 8 and any("already has 8 posts" in why for *_x, why in posting.queue(w.cfg, w.acct(), w.store, w.now))
     w.clip("youtube-a", 6, star=True, event="airport")
     w.worker.tick()
-    assert len(w.sent) == 5, "something big still goes out"
+    assert len(w.sent) == 9, "something big still goes out"
     for _ in range(12):
         w.clip("youtube-a", 6)
     monkeypatch.setattr(growth, "follows", lambda store, now, aud=None: {"youtube-a": {"title": "t"}})
     w.run(0.4)
-    assert len(w.sent) > 8, "and so do more clips of a winner"
+    assert len(w.sent) > 12, "and so do more clips of a winner"
 
 
 @pytest.mark.parametrize("ago,event,hot", [(5, "MrBeast", True), (5, "", False), (30, "MrBeast", False)])
@@ -500,7 +500,7 @@ def test_a_hot_clip_that_needs_a_look_is_shown_right_behind_the_hot_ones_and_nev
 
 
 def test_a_big_moment_that_had_to_wait_is_not_a_usual_clip(world):
-    w = world()
+    w = world(per_streamer_daily=4)
     for i in range(4):
         c = w.clip("youtube-a", star=True, setting="outside")
         w.store.backfill_post(c, "yt-a", "youtube", f"v{i}", "u", w.now - 5 * HOUR + i)
