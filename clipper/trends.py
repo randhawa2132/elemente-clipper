@@ -3189,7 +3189,10 @@ class TrendRadar(threading.Thread):
                 continue
             except Exception as e:  # noqa: BLE001
                 log.exception("trend radar crashed (the watcher keeps going)")
-                _notify(self.cfg, "trends_failed", "The daily research failed", f"{e.__class__.__name__}: {str(e)[:160]}")
+                why = f"{e.__class__.__name__}: {str(e)[:160]}"
+                with contextlib.suppress(OSError):
+                    _history(self.cfg, {"ran_at": now_iso(), "status": "error", "error": why})      # _notify counts from the first try
+                _notify(self.cfg, "trends_failed", "The daily research failed", why)
 
 
 def status_line(cfg) -> str:

@@ -889,7 +889,7 @@ Hot sources: videos >= 600 s (long videos, livestream VODs) matching the topic, 
 
 </details>
 
-3250 lines. Uses: accounts, ai, audience, check, config, growth, insights, instagram, levels, names, niches, notify, platform_utils, secrets, tags, viewers. Used by: __main__, ai, finder, gemini, growth, insights, makers, posting, review, scout, setups, story, tags, viewers, viewers_page. Tests that import it: test_any_audience, test_audience, test_finder, test_fix_last, test_fix_research, test_gameplay, test_gemini, test_growth, test_levels, test_makers, test_names_review, test_scout, test_setups, test_stock, test_story, test_tags, test_title_language, test_trends_day, test_trends_niche, test_viewers, test_workflow.
+3253 lines. Uses: accounts, ai, audience, check, config, growth, insights, instagram, levels, names, niches, notify, platform_utils, secrets, tags, viewers. Used by: __main__, ai, finder, gemini, growth, insights, makers, posting, review, scout, setups, story, tags, viewers, viewers_page. Tests that import it: test_any_audience, test_audience, test_finder, test_fix_last, test_fix_research, test_gameplay, test_gemini, test_growth, test_levels, test_makers, test_names_review, test_scout, test_setups, test_stock, test_story, test_tags, test_title_language, test_trends_day, test_trends_niche, test_viewers, test_workflow.
 
 ### `clipper/tags.py`
 

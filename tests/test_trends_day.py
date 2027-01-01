@@ -1,5 +1,6 @@
 """The day of a planned stream: what stays when a source fails, what time it is for the clip judge, and what strangers can write into a prompt."""
 import json
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -301,6 +302,21 @@ def test_the_phone_hears_of_the_research_only_when_it_has_not_worked_for_a_day(w
     assert w.run()["status"] == "error"
     (event, phone), = got
     assert event == "trends_failed" and bool(phone) is told and ("timeout" in phone if told else True)
+
+
+def test_research_that_breaks_before_it_writes_anything_is_noted_too(world, monkeypatch):
+    """Without the note every failure of a new installation looked like the first one, and the phone never heard of it."""
+    w, got = world, []
+    monkeypatch.setattr(notify, "send", lambda cfg, event, title, text, phone=False, **k: got.append(bool(phone)))
+    monkeypatch.setattr(trends, "_run_locked", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(trends.TrendRadar, "_should_run", lambda self, now: True)
+    for hours in (0, 30):        # the first failure is a moment old, then 30 hours
+        monkeypatch.setattr(trends, "now_iso", lambda h=hours: iso(w.now - h * 3600))
+        stop = threading.Event()
+        monkeypatch.setattr(stop, "wait", lambda t, seen=[]: seen.append(t) or len(seen) > 1)     # one turn
+        trends.TrendRadar(w.cfg, None, stop).run()
+    assert got == [False, True]
+    assert [r["status"] for r in trends._query_log(w.cfg, "history.jsonl")] == ["error", "error"]
 
 
 def test_a_title_carries_no_web_address(world):
