@@ -823,7 +823,9 @@ class Handler(BaseHTTPRequestHandler):
             return out
         w = self._watcher()
         pack = niches.get(eff)
-        self._json({"ok": True, "settings": pick(eff), "defaults": pick(base), "longest": {"niche": pack.name, "seconds": int(pack.get("clip", "max_seconds", 90))},
+        top = int(pack.get("clip", "max_seconds", 90))
+        self._json({"ok": True, "settings": pick(eff), "defaults": pick(base),
+                    "longest": {"niche": pack.name, "seconds": top} if top > niches.clip_limits(eff, pack)[0] else None,       # None: the shortest clip is longer, then the niche has no say
                     "overrides": over, "from_override": sorted(p for p in C.SETTINGS_SCHEMA if C._get_path(over, p) is not None),
                     "connections": self._connections(), "minutes": captions.minutes(eff.captions),
                     "watcher": {"running": w["running"]}, "restart_paths": sorted(C.RESTART_PATHS)})

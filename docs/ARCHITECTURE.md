@@ -889,7 +889,7 @@ Hot sources: videos >= 600 s (long videos, livestream VODs) matching the topic, 
 
 </details>
 
-3249 lines. Uses: accounts, ai, audience, check, config, growth, insights, instagram, levels, names, niches, notify, platform_utils, secrets, tags, viewers. Used by: __main__, ai, finder, gemini, growth, insights, makers, posting, review, scout, setups, story, tags, viewers, viewers_page. Tests that import it: test_any_audience, test_audience, test_finder, test_fix_last, test_fix_research, test_gameplay, test_gemini, test_growth, test_levels, test_makers, test_names_review, test_scout, test_setups, test_stock, test_story, test_tags, test_title_language, test_trends_day, test_trends_niche, test_viewers, test_workflow.
+3250 lines. Uses: accounts, ai, audience, check, config, growth, insights, instagram, levels, names, niches, notify, platform_utils, secrets, tags, viewers. Used by: __main__, ai, finder, gemini, growth, insights, makers, posting, review, scout, setups, story, tags, viewers, viewers_page. Tests that import it: test_any_audience, test_audience, test_finder, test_fix_last, test_fix_research, test_gameplay, test_gemini, test_growth, test_levels, test_makers, test_names_review, test_scout, test_setups, test_stock, test_story, test_tags, test_title_language, test_trends_day, test_trends_niche, test_viewers, test_workflow.
 
 ### `clipper/tags.py`
 
@@ -1040,7 +1040,7 @@ Standard library only. Binds to 127.0.0.1. Run with `serve(cfg, port=8765)`.
 
 </details>
 
-2159 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_pace, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
+2161 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_pace, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/review_accounts.py`
 

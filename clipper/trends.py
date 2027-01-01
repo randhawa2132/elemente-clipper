@@ -877,7 +877,7 @@ def _dedupe_queries(qs, drop: set[str] | None = None, keep: set[str] | None = No
 def _query_log(cfg, name: str = "queries.jsonl") -> list[dict]:
     rows = []
     try:
-        for ln in _p(cfg, name).read_text(encoding="utf-8").splitlines()[-4000:]:
+        for ln in _p(cfg, name).read_text(encoding="utf-8", errors="replace").splitlines()[-4000:]:
             with contextlib.suppress(ValueError):
                 r = json.loads(ln)
                 if isinstance(r, dict):
@@ -2832,9 +2832,10 @@ def _trim_item(it: dict) -> dict:
 def _notify(cfg, event: str, title: str, message: str) -> None:
     try:
         from . import notify
-        # the next try comes after 3 hours and mostly helps: the phone hears of it when nothing has worked for STUCK_S
-        good = max((parse_ts(r.get("ran_at")) or 0 for r in _query_log(cfg, "history.jsonl") if r.get("status") not in ("error", "rejected", "reverted")), default=0)
-        stuck = event == "trends_failed" and time.time() - good > STUCK_S
+        # the next try comes after 3 hours and mostly helps: the phone hears of it when nothing has worked for STUCK_S, counted from the last good run, or from the first try
+        runs = [(t, r.get("status") not in ("error", "rejected", "reverted")) for r in _query_log(cfg, "history.jsonl") if (t := parse_ts(r.get("ran_at")))]
+        since = max((t for t, ok in runs if ok), default=0) or min((t for t, _ok in runs), default=time.time())
+        stuck = event == "trends_failed" and time.time() - since > STUCK_S
         notify.send(cfg, event, title, message[:220], phone=stuck and f"It has not worked for more than a day. Clipper goes on with the plan it has and keeps trying. Reason: {message[:220]}")
     except Exception:  # noqa: BLE001
         log.debug("trend notification failed", exc_info=True)

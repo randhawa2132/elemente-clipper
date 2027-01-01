@@ -287,13 +287,16 @@ def test_when_only_the_ai_failed_the_next_try_costs_no_unit(world):
     assert not w.calls and r2["status"] == "applied" and r2["counts"] == r["counts"] and "second try" in niches.read_playbook(w.cfg, SID) and LINE in trends.coming(w.cfg, SID)[0]
 
 
-@pytest.mark.parametrize("hours,told", [(5, False), (30, True)])
-def test_the_phone_hears_of_the_research_only_when_it_has_not_worked_for_a_day(world, monkeypatch, hours, told):
+@pytest.mark.parametrize("runs,told", [([(5, "applied"), (2, "error")], False), ([(30, "applied"), (2, "error"), (1, "reverted")], True),
+                                       ([], False), ([(30, "error"), (27, "error")], True)])        # the last two: research that never worked yet
+def test_the_phone_hears_of_the_research_only_when_it_has_not_worked_for_a_day(world, monkeypatch, runs, told):
     w, got = world, []
     monkeypatch.setattr(notify, "send", lambda cfg, event, title, text, phone=False, **k: got.append((event, phone)))
-    stamp = lambda h: datetime.fromtimestamp(w.now - h * 3600, timezone.utc).isoformat()      # noqa: E731
-    for h, status in ((hours, "applied"), (2, "error"), (1, "reverted")):
-        trends._history(w.cfg, {"ran_at": stamp(h), "status": status})
+    for h, status in runs:
+        trends._history(w.cfg, {"ran_at": iso(w.now - h * 3600), "status": status})
+    trends.tdir(w.cfg).mkdir(parents=True, exist_ok=True)
+    with open(trends._p(w.cfg, "history.jsonl"), "ab") as f:
+        f.write(b"\xff\xfe cut off\n")
     w.answer = RuntimeError("timeout")
     assert w.run()["status"] == "error"
     (event, phone), = got
