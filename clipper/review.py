@@ -822,7 +822,8 @@ class Handler(BaseHTTPRequestHandler):
                 out.setdefault(sec, {})[key] = getattr(getattr(c, sec), key, None)
             return out
         w = self._watcher()
-        self._json({"ok": True, "settings": pick(eff), "defaults": pick(base),
+        pack = niches.get(eff)
+        self._json({"ok": True, "settings": pick(eff), "defaults": pick(base), "longest": {"niche": pack.name, "seconds": int(pack.get("clip", "max_seconds", 90))},
                     "overrides": over, "from_override": sorted(p for p in C.SETTINGS_SCHEMA if C._get_path(over, p) is not None),
                     "connections": self._connections(), "minutes": captions.minutes(eff.captions),
                     "watcher": {"running": w["running"]}, "restart_paths": sorted(C.RESTART_PATHS)})

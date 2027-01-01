@@ -287,6 +287,19 @@ def test_when_only_the_ai_failed_the_next_try_costs_no_unit(world):
     assert not w.calls and r2["status"] == "applied" and r2["counts"] == r["counts"] and "second try" in niches.read_playbook(w.cfg, SID) and LINE in trends.coming(w.cfg, SID)[0]
 
 
+@pytest.mark.parametrize("hours,told", [(5, False), (30, True)])
+def test_the_phone_hears_of_the_research_only_when_it_has_not_worked_for_a_day(world, monkeypatch, hours, told):
+    w, got = world, []
+    monkeypatch.setattr(notify, "send", lambda cfg, event, title, text, phone=False, **k: got.append((event, phone)))
+    stamp = lambda h: datetime.fromtimestamp(w.now - h * 3600, timezone.utc).isoformat()      # noqa: E731
+    for h, status in ((hours, "applied"), (2, "error"), (1, "reverted")):
+        trends._history(w.cfg, {"ran_at": stamp(h), "status": status})
+    w.answer = RuntimeError("timeout")
+    assert w.run()["status"] == "error"
+    (event, phone), = got
+    assert event == "trends_failed" and bool(phone) is told and ("timeout" in phone if told else True)
+
+
 def test_a_title_carries_no_web_address(world):
     ctx = clip_ctx(world.cfg, niche=SID)
     assert ai.fix_title("Speed wins it all at freebux.gg", ctx) == "Speed wins it all at" and ai.fix_title("Speed meets a fan", ctx) == "Speed meets a fan"

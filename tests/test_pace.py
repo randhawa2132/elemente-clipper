@@ -123,7 +123,7 @@ def test_many_clips_give_20_a_day(world, monkeypatch):
     gaps = {round(b - a) for (a, _), (b, _) in zip(w.sent, w.sent[1:])}
     assert len(gaps) > 10                       # random spacing, no fixed beat (the clock here moves in steps of 3 minutes)
     keys = [w.store.get(i)["stream_key"] for _, i in w.sent]
-    # one streamer twice in a row only when all the others have had their 4 of the day, or nothing of them waits
+    # one streamer twice in a row only when all the others have had their number of the day, or nothing of them waits
     assert not any(twice) and sum(a == b for a, b in zip(keys, keys[1:])) == len(twice) <= 1
 
 
@@ -930,7 +930,7 @@ def test_the_test_button_clears_the_error(api, monkeypatch):
 @pytest.mark.parametrize("hour", [6.5, 21])           # 21: the quiet hours come in the middle
 def test_the_plan_is_what_the_worker_then_does(world, monkeypatch, hour):
     monkeypatch.setattr(posting, "UPLOAD_S", 60)      # what World.upload takes
-    w = world(start=START + (hour - 6.5) * 3600)
+    w = world(start=START + (hour - 6.5) * 3600, per_streamer_daily=4)
     for i in range(12):
         w.clip(key=f"youtube-s{i % 2}", score=5.0 + i % 3)
     w.clip(key="youtube-s3", score=3.0, id="weak")
