@@ -153,11 +153,11 @@ def _known(rows, name: str, e: dict | None = None, ch: dict | None = None) -> bo
     return any(me & _ids(r) for r in rows)
 
 
-def _recording(cfg, key: str, live: set[str]) -> bool:
+def _recording(cfg, key: str, live: set[str], since: float = 30) -> bool:
     """status.json is up to 15 s old, the files of a recording are not."""
     for f in (Path(cfg.data_dir) / "sessions" / key).glob("*/*"):
         with contextlib.suppress(OSError):
-            if f.stat().st_mtime > time.time() - 30:
+            if f.stat().st_mtime > time.time() - since:
                 return True
     return key in live
 
@@ -711,9 +711,9 @@ def _make_room(cfg, store, rows: list[dict], st: dict, name: str) -> str:
     if len(auto) < over:
         raise ValueError(f"You follow {len(_on(rows))} streamers. {MAX} is the most this server can handle. Switch {'one' if over == 1 else over} off first.")
     _running, live, cutting = _status(cfg)
-    auto = [r for r in auto if not _recording(cfg, C.entry_key(r), live)]
-    if len(auto) < over or cutting:
-        raise ValueError("All places are taken, and Clipper is recording or cutting right now. Try again in a few minutes, or switch one off first.")
+    auto = [r for r in auto if not _recording(cfg, C.entry_key(r), live, 900 if cutting else 30)]      # a moment that waits comes from the last minutes
+    if len(auto) < over:
+        raise ValueError(f"All {MAX} places are taken, and Clipper is recording the streamers it chose. Switch one off first, or try again later.")
     clips = _usable(store.list(), time.time())
     out = sorted(auto, key=lambda r: (clips.get(C.entry_key(r), 0), -(r.get("added") or 0)))[:over]
     for r in out:

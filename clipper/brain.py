@@ -305,6 +305,7 @@ def scan_video(cfg, src, dur: float, bud: str, weights: dict | None, chat_pts=No
     """Senses over the whole downloaded file in chunks (sound, faces, motion stream through ffmpeg, nothing big is held),
     then one attention curve over the whole span so every signal is normalised against the whole video.
     Times are file seconds. Returns {"curve","peaks","timing","reason"}; peaks are every attention peak found."""
+    from . import scout
     signals: dict = {}
     timing: dict = {}
     reasons = []
@@ -316,8 +317,9 @@ def scan_video(cfg, src, dur: float, bud: str, weights: dict | None, chat_pts=No
             c0, cd = i * chunk, min(chunk, dur - i * chunk)
             if cd < 3:
                 continue
+            live = {"workers": 1} if scout._status(cfg)[1] else {}         # one of the two ffmpeg places stays free for the clips of who is live
             r = S.analyse(src, c0, cd, weights=weights, crop=crop, budget=bud, faces_fps=float(scfg(cfg, "faces_fps")),
-                          root=str(root(cfg)))
+                          root=str(root(cfg)), **live)
             for k, v in r["signals"].items():
                 signals.setdefault(k, []).extend(v)
             for k, v in r["timing"].items():

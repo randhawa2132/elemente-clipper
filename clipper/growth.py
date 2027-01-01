@@ -106,8 +106,13 @@ def _blocked(store, p: dict, shut: str) -> None:
 
 def gone(store, since: float, seen: bool = False) -> list[str]:
     """Video ids that vanished from YouTube after `since`. seen = only those whose views were read before, so it happened lately."""
-    return [r["remote_id"] for r in store._run("SELECT remote_id FROM posts p WHERE json_extract(features,'$.gone.n')>1 AND json_extract(features,'$.gone.since')>?" + (
+    return [r["remote_id"] for r in store._run("SELECT remote_id FROM posts p WHERE json_extract(features,'$.gone.n')>1 AND json_extract(features,'$.gone.mine') IS NULL AND json_extract(features,'$.gone.since')>?" + (
         " AND EXISTS(SELECT 1 FROM results r WHERE r.video_id=p.remote_id AND r.views IS NOT NULL)" if seen else ""), (since,), "all")]
+
+
+def deleted_by_user(store) -> None:
+    """The user deleted the videos that are gone, so nobody is told about them any more."""
+    store._run("UPDATE posts SET features=json_set(features,'$.gone.mine',1) WHERE json_extract(features,'$.gone.n')>1")
 
 
 def read(cfg, store, now: float | None = None) -> int:
@@ -451,7 +456,8 @@ def _runs(store, now: float, aud: str | None = None) -> list[dict]:
     usual, out = statistics.median(r["views"] for r in (clean if len(clean) >= RULE_N else rows)), {}
     for r in every:
         r["key"], f = str(r["k"] or "").removeprefix("vod-"), _json(r["features"])
-        if now - r["at"] > RUN_S + 3 * DAY or r["views"] <= max(BIG, RUN_X * usual) or not isinstance(f.get("frozen"), (int, float)) or f["frozen"] > check.LONGEST_OPEN:
+        still = f["frozen"] if isinstance(f.get("frozen"), (int, float)) else 0.0 if f.get("clean") else 9.0        # made after the repair, but never measured
+        if now - r["at"] > RUN_S + 3 * DAY or r["views"] <= max(BIG, RUN_X * usual) or still > check.LONGEST_OPEN:
             continue
         over = f.get("over") or (r["at"] + RUN_S if now >= r["at"] + RUN_S else 0)
         later = [x["views"] for x in rows if str(x["k"] or "").removeprefix("vod-") == r["key"] and x["at"] > r["at"] and _json(x["features"]).get("clean")][-RUN_N:]
@@ -499,7 +505,7 @@ def hot(clip: dict, now: float, follow: dict) -> bool:
     """Goes out ahead of the others, also in the quiet hours: a fresh live moment of a starred streamer at an event or outside, an event of
     the last 24 hours from a past stream, or anything new of a streamer who is winning."""
     age = now - (clip.get("created_wall") or 0)
-    if _json(clip.get("ai_json")).get("maker"):         # a video of a big creator never goes before a big moment of a stream
+    if (m := _json(clip.get("ai_json")).get("maker")) and not m.get("own"):         # a video of a big creator never goes before a big moment of a stream
         return False
     if clip.get("origin") != "tiktok" and (f := follow.get(str(clip.get("stream_key") or clip.get("channel") or "").removeprefix("vod-"))):
         at = float(_json(clip.get("ai_json")).get("at") or 0) if f.get("run") and clip.get("origin") == "vod" else 0
@@ -648,7 +654,8 @@ def week(store, now: float, aud: str | None = None) -> dict:
 
 
 def record(store, aud: str | None = None) -> dict | None:
-    """The best post so far (of this setup, or of the whole channel while the setup has none), the next goal, and the newest posts against the best one of the same age."""
+    """The best post so far (of this setup, or of the whole channel while the setup has none), the next goal, and the newest posts: "now" = the newest
+    number and "hours" its age, "views" = the one at the last fixed age, against the best one of that age."""
     aud, top = next(((a, t) for a in (aud, None) if (t := store._run(f"SELECT {LATEST} views, r.video_id, MAX(r.read_wall) read_wall, c.title FROM results r JOIN clips c ON c.id=r.clip_id WHERE r.views IS NOT NULL AND {FOR} GROUP BY r.video_id, r.clip_id ORDER BY 1 DESC LIMIT 1", (a, a), "one"))), (None, None))
     if not top or not top["views"]:
         return None
@@ -659,8 +666,10 @@ def record(store, aud: str | None = None) -> dict | None:
         r = store._run("SELECT r.views, r.age, c.title, (SELECT MAX(x.views) FROM results x JOIN posts q ON q.remote_id=x.video_id AND q.clip_id=x.clip_id JOIN clips c ON c.id=x.clip_id WHERE x.age=r.age "
                        f"AND {FOR} AND COALESCE(json_extract(q.features,'$.clean'),0)=?) best FROM results r JOIN clips c ON c.id=r.clip_id "
                        f"WHERE {FOR} AND r.video_id=? AND r.age>0 AND r.views IS NOT NULL ORDER BY r.age DESC LIMIT 1", (aud, aud, group, aud, aud, p["remote_id"]), "one")
-        if r:
-            new.append({"title": r["title"], "views": r["views"], "age": r["age"], "best": r["best"], "id": p["remote_id"]})
+        last = store._run(f"SELECT {LATEST} views, MAX(r.read_wall) read, c.title FROM results r JOIN clips c ON c.id=r.clip_id WHERE {FOR} AND r.video_id=? AND r.views IS NOT NULL", (aud, aud, p["remote_id"]), "one")
+        if last["read"]:
+            new.append({"title": last["title"], "now": last["views"], "hours": max(1, round((last["read"] - p["posted_wall"]) / HOUR)), "id": p["remote_id"],
+                        **({k: r[k] for k in ("views", "age", "best")} if r else {"views": None, "age": None, "best": None})})
         if len(new) == 5:
             break
     return {"title": top["title"], "id": top["video_id"], "views": top["views"], "at": top["read_wall"], "goal": round(top["views"] * GOAL), "likes": like, "likes_goal": round(like * GOAL) if like else None, "new": new}

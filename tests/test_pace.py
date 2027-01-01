@@ -17,7 +17,8 @@ from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 from httplib2 import Response, ServerNotFoundError
 
-from clipper import accounts, audience, notify, posting, storage, watermark, youtube
+from clipper import accounts, audience, growth, notify, posting, review, storage, watermark, youtube
+from clipper.config import write_json_atomic
 from clipper.store import ClipKept, Store
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -106,15 +107,24 @@ def world(cfg, monkeypatch):
 
 
 # ---------------------------------------------------------------- whole days
-def test_many_clips_give_20_a_day(world):
-    w = world()
+def test_many_clips_give_20_a_day(world, monkeypatch):
+    w, real, twice = world(), posting.choose, []
+
+    def choose(cfg, acct, store, now, *a):
+        clip, first = real(cfg, acct, store, now, *a)
+        last = (store.last_post("yt-a") or {}).get("key")
+        if clip and clip["stream_key"] == last:
+            twice.append({c["stream_key"] for c, _p in posting.rank(cfg, acct, store, now)} - {last})
+        return clip, first
+    monkeypatch.setattr(posting, "choose", choose)
     w.run(3, supply(3, 60, streamers=6))
     check(w)
     assert w.per_day(3) == [20, 20, 20]
     gaps = {round(b - a) for (a, _), (b, _) in zip(w.sent, w.sent[1:])}
     assert len(gaps) > 10                       # random spacing, no fixed beat (the clock here moves in steps of 3 minutes)
     keys = [w.store.get(i)["stream_key"] for _, i in w.sent]
-    assert sum(a == b for a, b in zip(keys, keys[1:])) == 0       # six streamers waiting: never twice in a row (with five, 4 posts each fill the day and the last place can only go to one of them)
+    # one streamer twice in a row only when all the others have had their 4 of the day, or nothing of them waits
+    assert not any(twice) and sum(a == b for a, b in zip(keys, keys[1:])) == len(twice) <= 1
 
 
 def test_few_clips_all_go_out_and_nothing_else(world):
@@ -914,6 +924,116 @@ def test_the_test_button_clears_the_error(api, monkeypatch):
     monkeypatch.setattr(connect, "test_account", lambda c, a: {"ok": True})
     api.post("/api/accounts/yt-a/test")
     assert (light()["state"], light()["error"]) == ("connected", "")
+
+
+# ---------------------------------------------------------------- when each waiting clip goes out
+@pytest.mark.parametrize("hour", [6.5, 21])           # 21: the quiet hours come in the middle
+def test_the_plan_is_what_the_worker_then_does(world, monkeypatch, hour):
+    monkeypatch.setattr(posting, "UPLOAD_S", 60)      # what World.upload takes
+    w = world(start=START + (hour - 6.5) * 3600)
+    for i in range(12):
+        w.clip(key=f"youtube-s{i % 2}", score=5.0 + i % 3)
+    w.clip(key="youtube-s3", score=3.0, id="weak")
+    plan, end = posting.plan(w.cfg, w.acct(), w.store, w.now, w.now + DAY), w.now + DAY
+    assert len(w.store.list("pending")) == 13 and not w.store.posts_since("yt-a", 0), "only tried out on a copy"
+    due = sorted((p["at"], i) for i, p in plan.items() if "at" in p)
+    for at, i in due:
+        n, w.now = len(w.sent), max(at - 2, w.now)
+        if w.now < at:
+            w.worker.tick()
+        assert len(w.sent) == n, "earlier than the card says"
+        w.now = at
+        w.worker.tick()
+        assert [x for _, x in w.sent[n:]] == [i]
+    w.run((end - w.now) / DAY)
+    assert len(w.sent) == len(due) == 8 and len(plan) == 13
+    assert plan["weak"]["why"] == "scored under 5"
+    assert [p["why"] for i, p in plan.items() if "why" in p and i != "weak"] == ["4 other clips of this streamer go first, and that is the most for one day"] * 4
+
+
+def test_what_you_ordered_goes_first_in_the_plan_too(world, monkeypatch):
+    monkeypatch.setattr(posting, "UPLOAD_S", 60)
+    w = world()
+    w.clip(id="mine")
+    w.clip(id="next", key="youtube-b")
+    w.store.queue_post("mine", "yt-a", "youtube")
+    at = posting.plan(w.cfg, w.acct(), w.store, w.now, w.now + DAY)["next"]["at"]
+    for w.now, sent in ((w.now, ["mine"]), (at - 2, ["mine"]), (at, ["mine", "next"])):
+        w.worker.tick()
+        assert [i for _t, i in w.sent] == sent
+
+
+def test_the_plan_knows_the_turn_of_the_others(world, monkeypatch):
+    """A runaway hit goes on, and this is the 1 in 5 for somebody else: that clip goes out after the smallest gap, before the usual time."""
+    w = world()
+    w.clip()
+    w.worker.tick()
+    monkeypatch.setattr(growth, "follows", lambda *a: {"youtube-a": {"run": True}})
+    monkeypatch.setattr(growth, "explores", lambda *a: True)
+    i = w.clip(key="youtube-b")
+    at = w.pace()["at"]
+    assert at == round(w.store.last_post("yt-a")["wall"] + 25 * 60) and posting.plan(w.cfg, w.acct(), w.store, at, at + DAY)[i]["at"] == at
+    for w.now, n in ((at - 2, 1), (at, 2)):
+        w.worker.tick()
+        assert len(w.sent) == n
+
+
+def test_a_plan_that_fails_says_so_and_is_made_again_after_a_minute(world, monkeypatch):
+    w, real = world(), posting.plan
+    i = w.clip()
+
+    def planned():
+        for _ in range(100):
+            got, newest = posting.planned(w.cfg, w.acct(), w.store, w.now, posting.queue(w.cfg, w.acct(), w.store, w.now), w.pace())
+            if newest:
+                return got[i]
+            time.sleep(0.02)
+    monkeypatch.setattr(posting, "plan", lambda *a: 1 / 0)
+    assert planned() == {"why": "the times could not be worked out, Clipper tries again"}
+    monkeypatch.setattr(posting, "plan", real)
+    w.now += 50
+    assert "why" in planned()
+    w.now += 15
+    assert planned() == {"at": w.now}
+
+
+def test_every_card_says_when_it_goes_out_or_why_not(cfg, api, monkeypatch):
+    s = Store(cfg.db_path)
+    accounts.add_youtube(cfg, name="A", account_id="yt-a", credentials_json="{}", mode="auto")
+    monkeypatch.setattr(storage, "clip_video", lambda c, clip: Path("clip.mp4"))
+    for i, (key, score) in enumerate([("a", 6.0), ("a", 7.0), ("b", 5.0), ("c", 3.0)]):
+        s.add_clip(f"c{i}", key, "clip.mp4", "", f"c{i}", "", {}, stream_key=f"youtube-{key}", score=score, ai_json='{"source": "ai"}')
+
+    def page(status="pending"):
+        for _ in range(100):
+            d = json.loads(api.get(f"/api/clips?status={status}")[1])
+            if not d["planning"]:
+                return d
+            time.sleep(0.05)
+    assert {p["why"] for p in page()["plan"].values()} == {"Clipper is not running"}
+    write_json_atomic(cfg.data_dir / "status.json", {"updated": time.time(), "live": []})
+    d = page()
+    at = [d["plan"][c["id"]].get("at") for c in d["clips"]]
+    assert [c["id"] for c in d["clips"]] == ["c1", "c2", "c0", "c3"], "in the order they go out: never twice the same streamer in a row, the weak one last"
+    assert at[:3] == sorted(at[:3]) and at[3] is None and [c["rank"] for c in d["clips"]] == [1, 2, 3, 4]
+    api.post("/api/posting", {"stop": True})
+    assert {p["why"] for p in page()["plan"].values()} == {"you stopped posting"}
+    api.post("/api/posting", {"stop": False})
+    api.post("/api/accounts/yt-a", {"mode": "manual"})
+    assert {p["why"] for p in page()["plan"].values()} == {"this account is on Manual"}
+    assert page("uploaded")["plan"] == {}
+    api.post("/api/accounts/yt-a", {"enabled": False})
+    assert {p["why"] for p in page()["plan"].values()} == {"no account is connected and turned on"}
+    accounts.add_meta_connection(cfg, token="EAA" + "x" * 30, token_kind="system_user")
+    accounts.add_instagram(cfg, connection_id="meta-1", ig_user_id="1234567", username="me", mode="auto")
+    monkeypatch.setattr(accounts, "state", lambda *a: "connected")
+    assert "at" in page()["plan"]["c1"], "without YouTube the times of the next account"
+
+
+def test_an_open_page_can_see_that_it_is_the_old_one(api):
+    """31 December: the timer was live, and the page that was open did not show it."""
+    now = json.loads(api.get("/api/clips?status=pending")[1])["page"]
+    assert now == review.PAGE_ID and f'pageId="{now}"' in api.get("/")[1] and "@@PAGE@@" not in review.PAGE
 
 
 # ---------------------------------------------------------------- nothing goes out for a day

@@ -88,7 +88,7 @@ def _channel_info(creds) -> dict:
     if not items:
         raise ConnectError("That Google account has no YouTube channel. Create the channel first, then connect again.")
     sn = items[0].get("snippet") or {}
-    return {"id": items[0].get("id", ""), "title": sn.get("title") or "", "custom_url": sn.get("customUrl") or ""}
+    return {"id": items[0].get("id", ""), "title": (sn.get("title") or "").strip(), "custom_url": sn.get("customUrl") or ""}
 
 
 def google_start(cfg, account: str, redirect_uri: str) -> str:

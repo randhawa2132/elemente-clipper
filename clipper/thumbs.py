@@ -315,8 +315,8 @@ def _webcam(box, face, size) -> tuple | None:
     return (max(0, round(x0)), max(0, round(y0)), min(size[0], round(x1)), min(size[1], round(y1))) if inside and h < 0.75 * (y1 - y0) else None
 
 
-def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) -> dict | None:
-    """The best frame: {"file", "t", "face", "cam"}. A strong expression counts most, then open eyes, a look at us, sharpness and
+def pick(files: list[Path], times: list[float], at: float, cam=None, root=None, edges: bool = False) -> dict | None:
+    """The best frame: {"file", "t", "face", "cam"}. edges: `cam` is a webcam and not only the place of a face. A strong expression counts most, then open eyes, a look at us, sharpness and
     being near the key moment `at`. Without a good face (45c: none that is blurred or looks down, and no empty one when a game can be
     shown instead): the sharpest colourful frame near that moment."""
     ims = [Image.open(f).convert("RGB") for f in files]
@@ -334,30 +334,34 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
     except Exception as e:  # noqa: BLE001
         faces_work = False
         log.warning("no face search for the thumbnail: %s", e)
-    guess = found and found[0] in _PARTS and not cam        # only a corner that showed a face twice: a large face in the whole picture comes first
-    rows, near = [], lambda t: max(0.0, 1 - abs(t - at) / 6)
+    # no webcam: where the face was once, or a corner that showed one twice. Somebody who walks around is not there for long, so a large face in the
+    # whole picture comes first
+    guess = found and found[0] and not (cam and edges)
+    near = lambda t: max(0.0, 1 - abs(t - at) / 6)      # noqa: E731
     for spots in (((None,), found) if guess else (found,) if found else ((None,), _THIRDS)) if faces_work else ():
-        moving = spots is not found         # nobody sits at one place: a person who walks around, or a game without a webcam
+        rows, moving = [], spots is not found         # nobody sits at one place: a person who walks around, or a game without a webcam
         for im, f, t in zip(ims, files, times):
             for face in (x for part in spots for x in _look(im, part, root)):
                 x, y, w, h = face["box"]
                 spot = im.crop((round(x), round(y), round(x + w), round(y + h)))
                 if not _usable(face, im) or moving and h < 0.15 * im.height or _cut_off(face, im) or _looks_down(face) or _soft(spot):
                     continue
-                rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t)])
-        if rows:
-            break
-    if rows:
+                if (out := _outside(face["box"], cam, im.size) if edges and cam else 0.0) < NO_EYES:
+                    rows.append([{"file": f, "t": t, "face": face["box"], "cam": _webcam(cam, face["box"], im.size)}, face, h, _sharp(spot), near(t), out, im])
+        if not rows:
+            continue
         big, clear = max(r[2] for r in rows), np.median([r[3] for r in rows]) or 1.0
 
-        def points(r):
+        def points(r, big=big, clear=clear):
             f = r[1]
             blink = 0.5 if f["open"] < 0.45 and f["how"] < 0.4 else 0.0          # laughing people close their eyes, that is fine
             return (f["how"] + 0.3 * f["open"] + 0.25 * (1 - f["turn"]) + 0.35 * min(1.4, r[3] / clear) + 0.4 * r[2] / big + 0.15 * r[4] - blink
-                    - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)))
-        best = max(rows, key=points)
-        if not best[0]["cam"] or best[1]["how"] >= FLAT:
+                    - (0.6 if r[3] < 0.6 * clear else 0.0) - 0.03 * min(15.0, max(0.0, f["down"] - 12)) - 4 * max(0.0, r[5] - 0.12))
+        best = next((r for r in sorted(rows, key=points, reverse=True) if _again(r[1], r[6], root)), None)
+        if best and (not best[0]["cam"] or best[1]["how"] >= FLAT):
             return best[0]
+        if best:            # a webcam without any expression: then rather the game. Not even one real face: look at the next place
+            break
     vals = []
     for im, f, t in zip(ims, files, times):
         a = np.asarray(im.resize((160, 90)), np.float32)
@@ -369,16 +373,36 @@ def pick(files: list[Path], times: list[float], at: float, cam=None, root=None) 
 
 SOFT = 0.033                    # edges for the contrast, measured on 73 faces: soft ones 0.029 to 0.033, small webcams from 0.034
 FLAT = 0.1                      # weaker is a face without any expression
+NO_EYES = 0.25                  # from here on the edge of the webcam hides the eyes, measured on 150 pictures: up to 0.18 they are seen, from 0.33 they are gone
 
 
 def _usable(face: dict, im: Image.Image) -> bool:
     return face["box"][3] >= max(56, 0.035 * im.height)
 
 
+def _again(face: dict, im: Image.Image, root) -> bool:
+    """Is it still a face from nearer? A spot on a wall was one in the whole picture, and the thumbnail showed an empty room (31 December)."""
+    x, y, w, h = face["box"]
+
+    def near(m):
+        x0, y0, x1, y1 = max(0.0, x - m * w), max(0.0, y - m * h), min(im.width, x + w + m * w), min(im.height, y + h + m * h)
+        return any(senses._iou(f["box"], face["box"]) > 0.5 for f in _look(im, (x0 / im.width, y0 / im.height, (x1 - x0) / im.width, (y1 - y0) / im.height), root))
+    return near(0.3) and near(0.8)
+
+
 def _cut_off(face: dict, im: Image.Image) -> bool:
     """Part of the face lies outside of the picture: the forehead and eyes, or one half."""
     x, y, w, h = face["box"]
     return x < -0.05 * w or y < -0.05 * h or x + w > im.width + 0.05 * w or y + h > im.height + 0.1 * h
+
+
+def _outside(face, box, size) -> float:
+    """The part of the face that lies beyond an edge of the webcam `box`: somebody leans out of the picture."""
+    x, y, w, h = face
+    x0, y0, x1, y1 = box[0] * size[0], box[1] * size[1], (box[0] + box[2]) * size[0], (box[1] + box[3]) * size[1]
+    if not (x0 <= x + w / 2 <= x1 and y0 <= y + h / 2 <= y1):
+        return 0.0
+    return max(0.0, (x0 - x) / w, (x + w - x1) / w, (y0 - y) / h, (y + h - y1) / h)
 
 
 def _looks_down(face: dict) -> bool:
@@ -710,7 +734,7 @@ def make(cfg, src, ss: float, dur: float, out: Path, decision: dict, orig: Path 
     try:
         files, times = _frames(src, ss, dur, work)
         at = float(decision.get("payoff") or decision.get("start") or 0) - float(decision.get("start") or 0)
-        best = pick(files, times, at, decision.get("face"), str(brain.root(cfg)))
+        best = pick(files, times, at, decision.get("face"), str(brain.root(cfg)), bool(decision.get("webcam")))
         if not best:
             return None
         accent, share = YELLOW, 0.5

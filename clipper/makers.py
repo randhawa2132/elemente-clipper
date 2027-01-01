@@ -1,6 +1,6 @@
-"""New videos of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers, trends.py). The queue worker calls
-idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge and posting rules as any
-other. On top of that: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down."""
+"""New finished videos of the user's own streamers and of big creators who do not stream (MrBeast and the ones the trend run finds for these viewers,
+trends.py). The queue worker calls idle(); a new video that does well goes through the past-stream way (vod.py), and its clips through the same judge
+and posting rules as any other. Those of the others have more rules: few a day, never two of one video close together, the first of a day ahead of the usual clips of streams and the other behind all of them, and an account stops with them when YouTube takes one down."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ import logging
 import statistics
 import time
 
-from . import accounts, audience, config as C, fill, trends, vod
+from . import accounts, audience, config as C, fill, growth, sources, trends, vod
 from .platform_utils import file_lock
 
 log = logging.getLogger("clipper.makers")
@@ -18,9 +18,11 @@ NEW_DAYS = 3
 MIN_SECONDS = 180.0      # over this it is no Short
 HOURS = 3
 CLIPS = 3                # of one video, at most: more could not go out while they are new
-MIN_SCORE = 7.0          # of 10, weaker ones are thrown away: only the best of somebody else's video is worth a place
-VIDEOS_A_DAY = 2         # in all, and one of each creator
+OWN_CLIPS = 5            # of a video of an own streamer: they go out like the clips of a stream
+VIDEOS_A_DAY = 2         # of others in all, and one of each creator
 POSTS_A_DAY = 2          # on one account
+ONE_A_DAY = "another clip of this video went out less than 24 hours ago"
+FULL_DAY = f"{POSTS_A_DAY} clips from videos of big creators went out in 24 hours, which is the most"
 WELL = 0.1               # does well: this share of the creator's usual views for each day it is old, at least for one day
 LIST_DAYS = 8            # the trend run's list is used so long
 MAX_LOOKUPS = 4
@@ -67,8 +69,33 @@ def _seeded(cfg) -> list[str]:
     return [str(x) for x in rows] if isinstance(rows, list) else []
 
 
+def _own(cfg) -> list[dict]:
+    """The user's own YouTube streamers: clips from their new videos do better than clips from their past streams. channel_id is empty until the first look()."""
+    ids = _mem(cfg).get("ids") or {}
+    return [{"channel_id": s.handle if "/channel/" in s.url else ids.get(s.handle.lower()) or "", "handle": s.handle, "title": s.name_hint or s.handle, "lang": s.lang, "auto": False, "own": True, "key": s.key}
+            for s in sources.parse_all(cfg) if s.platform == "youtube" and ("/@" in s.url or "/channel/" in s.url)]
+
+
+def _numbers(cfg, now: float) -> None:
+    """Look up the channel number of each own streamer once. Before that nobody knows if the user took this creator off."""
+    new = {}
+    for r in creators(cfg, now):
+        if not r["channel_id"]:
+            try:
+                new[r["handle"].lower()] = trends.resolve_handle(r["handle"])
+            except Exception as e:  # noqa: BLE001  (asked again with the next look)
+                log.info("no channel number of %s: %s", r["handle"], str(e)[:100])
+    if new:
+        _change(cfg, lambda mem: mem.setdefault("ids", {}).update(new))
+
+
+def guest(ai: dict) -> bool:
+    """Is it a clip from a video of somebody the user does not follow? One of an own streamer counts like a clip of their streams."""
+    return bool(ai.get("maker")) and not ai["maker"].get("own")
+
+
 def creators(cfg, now: float | None = None) -> list[dict]:
-    """[{channel_id, handle, title, lang, auto}]: the trendsetters on the list of channels, then those of the last trend run for these viewers."""
+    """[{channel_id, handle, title, lang, auto, own}]: the trendsetters on the list of channels, those of the last trend run for these viewers, then the own streamers."""
     now, seeded = now or time.time(), _seeded(cfg)
     rows = [{**r, "auto": False} for r in trends.load_watchlist(cfg) if r.get("setter")]
     if "trendsetters" not in seeded:            # no trend run yet
@@ -80,6 +107,9 @@ def creators(cfg, now: float | None = None) -> list[dict]:
     for r in rows:
         if r.get("channel_id") and (not r.get("auto") and "trendsetters" in seeded or f"off:{r['channel_id']}" not in seeded):
             out.setdefault(r["channel_id"], {k: r.get(k) or "" for k in ("channel_id", "handle", "title", "lang", "auto")})
+    for r in _own(cfg):
+        if r["channel_id"] in out or f"off:{r['channel_id']}" not in seeded:
+            out[r["channel_id"] or r["handle"]] = r
     return list(out.values())
 
 
@@ -191,8 +221,8 @@ def off(cfg) -> bool:
 
 
 def _today(store, account_id: str, now: float) -> list[dict]:
-    """The posts of such clips on this account in the last 24 hours, also what waits, runs or is perhaps there."""
-    return [p for p in _posts(store, now - DAY) if p["account_id"] == account_id and (p["status"] in ("posted", "posting", "queued") or p["status"] == "failed" and str(p["error"]).startswith("interrupted"))]
+    """The posts of clips of others on this account in the last 24 hours, also what waits, runs or is perhaps there."""
+    return [p for p in _posts(store, now - DAY) if p["account_id"] == account_id and not p.get("own") and (p["status"] in ("posted", "posting", "queued") or p["status"] == "failed" and str(p["error"]).startswith("interrupted"))]
 
 
 def turn(store, account_id: str, now: float) -> bool:
@@ -214,12 +244,14 @@ def waits(cfg, store, acct: dict, clip: dict, now: float) -> str:
         return "there was no gameplay for the lower part, so most of the picture is cut off: look at it first"
     mine = [p for p in _posts(store, now - 30 * DAY) if p["account_id"] == acct["id"] and p["clip_id"] != clip["id"]]
     read = (store._run("SELECT MAX(read_wall) t FROM results", (), "one") or {"t": 0})["t"] or 0
-    if acct["platform"] == "youtube" and now - read > DAY and any(p["status"] == "posted" and p["at"] < now - DAY for p in mine):
+    if acct["platform"] == "youtube" and time.time() - read > DAY and any(p["status"] == "posted" and p["at"] < now - DAY for p in mine):
         return "Clipper could not read your channel for 24 hours, so it does not know if YouTube took one of these clips down"
+    if not guest(ai):
+        return ""
     last = [p for p in _today(store, acct["id"], now) if p["clip_id"] != clip["id"]]
     if any(p["vid"] == ai["maker"]["vid"] for p in last):
-        return "another clip of this video went out less than 24 hours ago"
-    return f"{POSTS_A_DAY} clips from videos of big creators went out in 24 hours, which is the most" if len(last) >= POSTS_A_DAY else ""
+        return ONE_A_DAY
+    return FULL_DAY if len(last) >= POSTS_A_DAY else ""
 
 
 # ---------------------------------------------------------------- finding a video
@@ -243,20 +275,22 @@ def look(cfg, store, now: float | None = None) -> str | None:
     if off(cfg):
         return None
 
-    def room(jobs) -> set | None:
-        """The creators who had their video today, None = nothing can be added now."""
-        today = [j["maker"]["id"] for j in jobs.values() if j.get("maker") and (j.get("created") or 0) > now - DAY]
-        return None if len(today) >= VIDEOS_A_DAY or any(j.get("status") not in vod.FINISHED for j in jobs.values()) else set(today)
+    def room(jobs):
+        """May this creator have a video now? None = nobody."""
+        today = [j["maker"] for j in jobs.values() if j.get("maker") and (j.get("created") or 0) > now - DAY]
+        used, full = {m["id"] for m in today}, sum(not m.get("own") for m in today) >= VIDEOS_A_DAY
+        return None if any(j.get("status") not in vod.FINISHED for j in jobs.values()) else lambda r: r["channel_id"] not in used and (r.get("own") or not full)
     with vod._txn(cfg, write=False) as jobs:
-        used, known = room(jobs), {j.get("vid") for j in jobs.values()}
-    if used is None:
+        free, known = room(jobs), {j.get("vid") for j in jobs.values()}
+    if not free:
         return None
+    _numbers(cfg, now)
     mem, new, found = _mem(cfg), {}, []
-    seen, rows = mem.get("seen") or {}, [r for r in creators(cfg, now) if r["channel_id"] not in used]
+    seen, rows = mem.get("seen") or {}, [r for r in creators(cfg, now) if r["channel_id"] and free(r)]
     key, bud = trends.api_key(cfg), trends.Budget(cfg, "creators")
     turn = bool(key) and now - float(mem.get("api_at") or 0) >= API_S
     got = trends._feeds([dict(r) for r in rows], bud, key if turn else "", {})
-    missing = [r["title"] or r["handle"] for r, (_row, feed, _e) in zip(rows, got) if not feed]
+    missing = [r["title"] or r["handle"] for r, feed, _e in got if not feed]
 
     def write(mem):
         if bud.used > bud.start_used:
@@ -268,12 +302,11 @@ def look(cfg, store, now: float | None = None) -> str | None:
     _change(cfg, write)
     if missing:
         log.info("no list of videos of %s%s", ", ".join(missing), "" if turn else " (the YouTube key is asked every 2 hours)" if key else " (no YouTube key)")
-    for r, (_row, feed, _e) in zip(rows, got):
-        if not feed:
-            continue
-        found += [(well, vid, r) for well, vid in _news(feed, {**seen, **dict.fromkeys(known)}, now)]
-    hit = None
-    for _well, vid, r in sorted(found, key=lambda x: -x[0])[:MAX_LOOKUPS]:
+    for r, feed, _e in got:
+        if feed:
+            found += [(well, vid, r) for well, vid in _news(feed, {**seen, **dict.fromkeys(known)}, now)]
+    hit, follow = None, growth.follows(store, now, audience.key(cfg))
+    for _well, vid, r in sorted(found, key=lambda x: (x[2].get("key") not in follow, not x[2].get("own"), -x[0]))[:MAX_LOOKUPS]:
         info = vod.parse_vod_url(f"https://www.youtube.com/watch?v={vid}")
         try:
             m = vod.resolve_meta(info)
@@ -295,11 +328,11 @@ def look(cfg, store, now: float | None = None) -> str | None:
     r, info, m = hit
     name = m.get("streamer") or r["title"] or r["handle"]
     with vod._txn(cfg) as jobs:                 # asked again: the page or another process may have added something
-        if room(jobs) is None or any(j.get("vid") == info["vid"] for j in jobs.values()):
+        if not (free := room(jobs)) or not free(r) or any(j.get("vid") == info["vid"] for j in jobs.values()):
             return None
         jid = vod.add_job(jobs, viewers=audience.mark(cfg), url=info["url"], input_url=info["url"], platform="youtube", vid=info["vid"], name=None, lang=r["lang"] or None,
-                          niche=None, start=0.0, end=min(HOURS * 3600.0, float(m["duration"])), max_clips=CLIPS, streamer=name, title=m.get("title") or "",
-                          prio=PRIO, maker={"id": r["channel_id"], "vid": info["vid"], "name": name})
+                          niche=None, start=0.0, end=min(HOURS * 3600.0, float(m["duration"])), max_clips=OWN_CLIPS if r.get("own") else CLIPS, streamer=name, title=m.get("title") or "",
+                          prio=PRIO, maker={"id": r["channel_id"], "vid": info["vid"], "name": name, **({"own": True} if r.get("own") else {})})
     log.info("new video %s of %s queued as %s", info["vid"], name, jid)
     return jid
 
@@ -322,7 +355,7 @@ def view(cfg, store) -> dict:
     note(cfg, store)
     q = _mem(cfg).get("quiet") or {}
     quiet = f"YouTube does not answer right now for {q['missing']} of {q['of']} creators, next try at {notify.clock(cfg, q['next'])}." if q.get("next", 0) > time.time() else ""
-    return {"quiet": quiet, "on": bool(cfg.youtube.big_creators), "stopped": [BROKEN] if _mem(cfg).get("broken") else [_says(s) for s in _stops(cfg).values()], "rows": creators(cfg)}
+    return {"quiet": quiet, "on": bool(cfg.youtube.big_creators), "stopped": [BROKEN] if _mem(cfg).get("broken") else [_says(s) for s in _stops(cfg).values()], "rows": [r for r in creators(cfg) if r["channel_id"]]}
 
 
 def credit(cfg, meta: dict) -> str:

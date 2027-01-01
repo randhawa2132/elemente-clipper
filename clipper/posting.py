@@ -514,7 +514,7 @@ def queue(cfg, acct: dict, store, now: float | None = None) -> list[tuple[dict, 
         return (1, -(c.get("created_wall") or 0)) if newest and streamer_key(c) in run else (2, 0)
     # between equals first the one that opens with a face or movement, then the clip that drew these hours, so that a good hour can be told
     # from a good streamer; then the newest
-    big = {c["id"] for c, _p, _why in out if _ai(c).get("maker")}
+    big = {c["id"] for c, _p, _why in out if makers.guest(_ai(c))}
     lead = max(((p, c["id"]) for c, p, why in out if c["id"] in big and not why), default=(0, ""))[1] if big and makers.turn(store, acct["id"], now) else ""
     out.sort(key=lambda t: (t[0]["id"] in big and t[0]["id"] != lead, t[0]["id"] not in due or bool(t[2]), t[0]["id"] not in top, t[0]["id"] not in look, t[0]["id"] != lead, turn(t[0]), t[0]["id"] in last, t[0]["id"] not in ahead, -t[1], not growth.clear(t[0]), not growth.opens_well(_ai(t[0])), growth.drawn(t[0]["id"]) != growth.block(now), -(t[0].get("created_wall") or 0)))
     return out
@@ -567,6 +567,7 @@ def _lim(acct: dict) -> SimpleNamespace:
                            quiet_hours=lim.get("quiet_hours", ""), quiet_tz=lim.get("quiet_tz", "America/New_York"))
 
 
+UPLOAD_S = 30.0              # what an upload usually takes
 QUIET_SPREAD_S = 1800.0      # the first post after quiet hours comes up to this much later, not on the minute every day
 
 
@@ -581,16 +582,16 @@ def quiet_until(acct: dict, now: float | None = None) -> float | None:
 
 
 def next_slot(acct: dict, store, now: float | None = None, hot: bool = False, quiet: bool | None = None) -> tuple[float, str]:
-    """(earliest time of the next automatic post, what holds it: "" | "cap" | "quiet"). The random part is seeded with the
-    last post, so asking again gives the same answer. The usual clips are spread over the posting hours: then the 24 hours free a place about every
-    hour, and a big moment never finds all of them used up at once. Far behind the daily number the gap shrinks, down to half. hot: a clip that
-    goes out ahead waits only for the smallest gap and the daily number, not for the quiet hours: what happens now is old in the morning.
-    quiet=True: those hours hold it too."""
+    """(earliest time of the next automatic post, what holds it: "" | "cap" | "quiet"). The random part is seeded with the clip of the last post,
+    so asking again gives the same answer, and plan() knows it before that clip is out. The usual clips are spread over the posting hours: then
+    the 24 hours free a place about every hour, and a big moment never finds all of them used up at once. Far behind the daily number the gap
+    shrinks, down to half. hot: a clip that goes out ahead waits only for the smallest gap and the daily number, not for the quiet hours: what
+    happens now is old in the morning. quiet=True: those hours hold it too."""
     now = now or time.time()
     cap, walls, last = cap_today(acct, store, now), store.post_walls(acct["id"], now - DAY, True), store.last_post(acct["id"])
     at, held = now, ""
     if last:
-        rnd = random.Random(f"{acct['id']} {last['wall']}").random()
+        rnd = random.Random(f"{acct['id']} {last['clip']}").random()
         # 0.9: aiming at the exact number loses about one post a day, because each post must wait for yesterday's to be 24 h old
         behind = 0.9 * (max(0.5, (len(walls) + 1) / cap) if len(walls) < FAR_BEHIND * cap else 1.0)
         gap = _lim(acct).min_minutes_between_posts * 60 if hot else youtube.next_gap_seconds(_lim(acct), cap, rnd, behind)
@@ -603,6 +604,94 @@ def next_slot(acct: dict, store, now: float | None = None, hot: bool = False, qu
     if q:
         at, held = q, held or "quiet"
     return at, held
+
+
+def _run_waits(acct: dict, store, follow: dict) -> set[str]:
+    """The streamer of the runaway hit, when it is the turn of the others: then one of those may go out early."""
+    return {k for k, v in follow.items() if v.get("run")} if growth.explores(store, acct["id"]) else set()
+
+
+def choose(cfg, acct: dict, store, now: float, auto: bool = True, rows=None) -> tuple[dict | None, bool]:
+    """The clip that goes out by itself now: the best one, if possible of another streamer than the last post. And whether only a clip that goes
+    ahead was wanted. The worker asks it, and plan() for the hours to come."""
+    follow = growth.follows(store, now, audience.of(acct))
+    first = now < next_slot(acct, store, now)[0]           # only for a hot clip
+    part = now >= next_slot(acct, store, now, hot=True, quiet=True)[0]         # the promised part of a story may be early, but not in the quiet hours
+    run = _run_waits(acct, store, follow) if part else set()
+    spare = early(acct, store, now)
+    ready = [r for r in (rank(cfg, acct, store, now) if rows is None else [(c, p) for c, p, why in rows if not why]) if (auto or wanted(r[0], acct["id"])) and (not first or spare(r[0]) and (growth.urgent(r[0], now, follow) or run and streamer_key(r[0]) not in run) or part and series.promised(store, r[0], acct["id"]))]
+    ready = [r for r in ready if not store.same_moment(r[0]["id"])]           # claim_auto refuses it, and then nothing would go out
+    big = [c["id"] for c, _p in ready if makers.guest(_ai(c))]          # one a day has its turn (queue), the others only take the places that nothing else wants
+    ready = [r for r in ready if r[0]["id"] not in big[makers.turn(store, acct["id"], now):]] or ready
+    last = streamer_key({"stream_key": (store.last_post(acct["id"]) or {}).get("key")})
+    return next((c for c, _p in ready if streamer_key(c) != last or growth.hot(c, now, follow) or series.promised(store, c, acct["id"])), ready[0][0] if ready else None), first
+
+
+def _later(why: str) -> str:
+    """A reason why a clip waits, said about the hours to come."""
+    if why.startswith(FULL_STREAMER):
+        return f"{why.removeprefix(FULL_STREAMER).split()[0]} other clips of this streamer go first, and that is the most for one day"
+    return {makers.ONE_A_DAY: "another clip of this video goes first, one a day",
+            makers.FULL_DAY: f"{makers.POSTS_A_DAY} other clips from videos of big creators go first, and that is the most for one day"}.get(why, why)
+
+
+def plan(cfg, acct: dict, store, start: float, end: float) -> dict[str, dict]:
+    """{clip id: {"at": when it goes out by itself} or {"why": it does not until `end`}}, if nothing new comes: the choice of the worker, played
+    forward on a copy."""
+    t, out, auto = start, {}, acct.get("mode") == "auto"
+    with store.copy() as copy:
+        for i, r in enumerate(copy.queued_manual(acct["id"]), 1):           # what the user has ordered goes first
+            copy.played(r["clip_id"], acct["id"], acct["platform"], t + i * UPLOAD_S, manual=True)
+        while t < end:
+            if (at := next_slot(acct, copy, t, hot=True)[0]) > t:
+                t = at
+                continue
+            rows = queue(cfg, acct, copy, t)
+            for c, _p, why in rows:
+                if why:
+                    out.setdefault(c["id"], {"why": _later(why)})
+            clip = choose(cfg, acct, copy, t, auto, rows)[0]
+            if clip:
+                out[clip["id"]] = {"at": t}
+                copy.played(clip["id"], acct["id"], acct["platform"], t + UPLOAD_S)
+            else:                       # until more may go out, or a limit of 24 hours ends
+                t = min((x for x in (next_slot(acct, copy, t, hot=True, quiet=True)[0], next_slot(acct, copy, t)[0]) if x > t), default=t + 900)
+        for c in copy.list("pending"):
+            out.setdefault(c["id"], {"why": "this account is on Manual" if not auto and not wanted(c, acct["id"]) else
+                                     "another clip shows the same moment" if copy.same_moment(c["id"]) else "better clips go first"})
+    return out
+
+
+_plans: dict[str, tuple] = {}          # account: (what the plan was made from, when, the plan)
+_planning: set[str] = set()
+
+
+def planned(cfg, acct: dict, store, now: float, rows, pc: dict) -> tuple[dict[str, dict], bool]:
+    """(plan() for 24 hours from the next post on, is it the newest one). rows = queue(), pc = pace(). It takes seconds, so it is made beside the
+    page, which asks again: when a clip, a post or a rule has changed, else every 10 minutes."""
+    if not rows:
+        return {}, True
+    if pc["off"]:
+        return {c["id"]: {"why": pc["off"]} for c, _p, _why in rows}, True
+    at = max(pc["at"] or 0, now)
+    key = json.dumps([str(store.path), pc["at"] if at > now else 0, [(c["id"], c.get("score"), why) for c, _p, why in rows], acct.get("limits"), acct.get("criteria"), acct.get("mode")])
+    made = _plans.get(acct["id"])
+    if made and made[0] == key and now - made[1] < 600:
+        return made[2], True
+
+    def make():
+        when = now
+        try:
+            got = plan(cfg, acct, store, at, at + DAY)
+        except Exception:  # noqa: BLE001  (the page works without it)
+            log.exception("no plan for %s", acct["id"])
+            got, when = {c["id"]: {"why": "the times could not be worked out, Clipper tries again"} for c, _p, _why in rows}, now - 540       # in a minute
+        _plans[acct["id"]] = key, when, got
+        _planning.discard(acct["id"])
+    if acct["id"] not in _planning:
+        _planning.add(acct["id"])
+        threading.Thread(target=make, daemon=True, name="plan").start()
+    return made[2] if made else {}, False
 
 
 def route_youtube(cfg, clip: dict, channel: str | None = None) -> dict | None:
@@ -1179,22 +1268,12 @@ class AccountWorker(threading.Thread):
         # 2. auto: gap, quiet hours, daily cap, then the best clip, if possible of another streamer than the last post
         at, _held = next_slot(acct, store, now, hot=True)
         if now >= max(at, self.not_before):
-            follow = growth.follows(store, now, audience.of(acct))
-            first = now < next_slot(acct, store, now)[0]           # only for a hot clip
-            part = now >= next_slot(acct, store, now, hot=True, quiet=True)[0]         # the promised part of a story may be early, but not in the quiet hours
-            run = {k for k, v in follow.items() if v.get("run")} if part and growth.explores(store, acct["id"]) else set()       # then it is the turn of the others
-            spare = early(acct, store, now)
-            ready = [r for r in rank(cfg, acct, store, now) if (auto or wanted(r[0], acct["id"])) and (not first or spare(r[0]) and (growth.urgent(r[0], now, follow) or run and streamer_key(r[0]) not in run) or part and series.promised(store, r[0], acct["id"]))]
-            ready = [r for r in ready if not store.same_moment(r[0]["id"])]           # claim_auto refuses it, and then nothing would go out
-            big = [c["id"] for c, _p in ready if _ai(c).get("maker")]          # one a day has its turn (queue), the others only take the places that nothing else wants
-            ready = [r for r in ready if r[0]["id"] not in big[makers.turn(store, acct["id"], now):]] or ready
-            if first and not ready:
+            clip, first = choose(cfg, acct, store, now, auto)
+            if first and not clip:
                 self._publish_state()
                 return
-            if not ready and (once := store.refused_once(acct["id"])):        # no other clip to compare with
+            if not clip and (once := store.refused_once(acct["id"])):        # no other clip to compare with
                 self._channel_error(acct, once[0]["error"], True)
-            last = streamer_key({"stream_key": (store.last_post(acct["id"]) or {}).get("key")})
-            clip = next((c for c, _p in ready if streamer_key(c) != last or growth.hot(c, now, follow) or series.promised(store, c, acct["id"])), ready[0][0] if ready else None)
             if clip and (claim := store.claim_auto(clip["id"], acct["id"], acct["platform"], cap_today(acct, store, now),
                                          _lim(acct).min_minutes_between_posts * 60, now,
                                          (acct.get("criteria") or {}).get("skip_if_on_platform", True))):
@@ -1293,8 +1372,8 @@ def _fill_note(cfg, acct: dict, now: float) -> str:
 
 def pace(cfg, acct: dict, store, now: float | None = None, running: bool = True, rows=None) -> dict:
     """How automatic posting is doing: {posted, cap} in 24 hours, {waiting, ready} clips, `at` = the next post, and `why`:
-    one sentence for the page, where {time} stands for `at` (the browser knows the viewer's time zone). user = only the
-    user can solve it, under Settings > Accounts."""
+    one sentence for the page, where {time} stands for `at` (the browser knows the viewer's time zone). off = in few words why nothing at all
+    goes out by itself. user = only the user can solve it, under Settings > Accounts."""
     now = now or time.time()
     rows = queue(cfg, acct, store, now) if rows is None else rows
     rt, st = accounts.runtime(cfg, acct["id"]), accounts.state(cfg, acct, now)
@@ -1304,22 +1383,26 @@ def pace(cfg, acct: dict, store, now: float | None = None, running: bool = True,
     manual_only = manual and not ready
     follow, spare = growth.follows(store, now, audience.of(acct)), early(acct, store, now)
     hot = any(not why and spare(c) and growth.urgent(c, now, follow) for c, _p, why in rows)
-    ahead = hot or any(not why and series.promised(store, c, acct["id"]) for c, _p, why in rows)
+    run = _run_waits(acct, store, follow)
+    ahead = hot or any(not why and (series.promised(store, c, acct["id"]) or run and spare(c) and streamer_key(c) not in run) for c, _p, why in rows)
     at, held = next_slot(acct, store, now, hot=ahead, quiet=not hot)
     paused, retry = float(rt.get("paused_until") or 0), float(rt.get("retry_wall") or 0)
     again = st == "error" and can_try(cfg, acct, now)
     user = not acct.get("enabled", True) or st != "connected" or manual_only
-    off = stopped(cfg)
+    off, short = stopped(cfg), ""
     if not acct.get("enabled", True):
-        at, why = None, "This account is turned off."
+        at, why, short = None, "This account is turned off.", "this account is turned off"
     elif off:
+        short = "you stopped posting"
         at, why = None, "You stopped posting, so nothing goes out by itself. Clips are still made and wait here."
     elif st != "connected" and not again:
+        short = "this account needs you, see above"
         at, why = None, f"Nothing can go out. {rt['error']}" if st == "error" else "Nothing can go out: this account must be reconnected."
     elif manual_only:
+        short = "this account is on Manual"
         at, why = None, f"This account is on Manual, so nothing goes out by itself. Switch it to Auto to post up to {cap} a day."
     elif not running:
-        at, why = None, "Clipper is not running, so nothing goes out."
+        at, why, short = None, "Clipper is not running, so nothing goes out.", "Clipper is not running"
     elif paused > now:
         at, why = paused, f"Paused: {rt.get('paused_reason') or 'waiting'}. Clipper goes on at {{time}}."
     elif held == "cap":
@@ -1342,7 +1425,7 @@ def pace(cfg, acct: dict, store, now: float | None = None, running: bool = True,
     elif retry > max(at, now):
         at, why = retry, "The last upload failed. Clipper tries the next clip at about {time}."
     elif held == "quiet":
-        why = "The next post goes out after the quiet hours, at about {time}."
+        why = "Clipper waits during the quiet hours, when your viewers sleep. Only a big moment goes out sooner. The next post comes at about {time}."
     else:
         why = "Next post at about {time}."
     if off:
@@ -1352,7 +1435,7 @@ def pace(cfg, acct: dict, store, now: float | None = None, running: bool = True,
     if again and acct.get("enabled", True) and not off:
         why = "YouTube refused the last try: look at the channel in YouTube Studio. " + why
     return {"posted": posted, "hand": store.posts_since(acct["id"], now - DAY) - posted, "cap": cap, "waiting": len(rows), "ready": ready, "at": None if at is None else round(at),
-            "why": why.strip(), "user": user, "alert": acct.get("enabled", True) and st != "connected", "silent": silent_since(cfg, acct, store, now), "hot": hot_held(cfg, acct, store, now, rows)}
+            "why": why.strip(), "off": short, "user": user, "alert": acct.get("enabled", True) and st != "connected", "silent": silent_since(cfg, acct, store, now), "hot": hot_held(cfg, acct, store, now, rows)}
 
 
 def summary(cfg, store, acct: dict, now: float | None = None, watcher_running: bool = False) -> dict:

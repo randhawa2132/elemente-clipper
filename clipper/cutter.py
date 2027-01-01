@@ -22,7 +22,7 @@ from . import notify
 from . import captions as caps
 from . import spikes as spk
 from . import sources as srcmod
-from . import audience, check, crash, gameplay, growth, levels, makers, message, thumbs
+from . import audience, check, crash, gameplay, growth, levels, message, thumbs
 from . import languages
 from . import names
 from . import niches
@@ -330,7 +330,7 @@ def find_face(cfg, ctx: dict, src: Path, start: float, dur: float, work: Path, n
     """[x, y, w, h] fractions to keep in view: the webcam box, else the face seen most (local model), else None."""
     log = logging.getLogger(f"clipper.{ctx.get('key', '')}")
     try:
-        box = find_facecam(cfg, ctx, src, start + dur * 0.5, work, no_ai)
+        ctx["webcam"] = box = find_facecam(cfg, ctx, src, start + dur * 0.5, work, no_ai)       # this one has edges, the place of a face has none (thumbs.py)
         if box:
             return box
     except Exception as e:  # noqa: BLE001
@@ -773,7 +773,7 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
         log.warning("no pictures of the opening were kept: %s", e)
     if compared and (t := next((t for t in trials.values() if t["on"]), None)):
         decision["trial"] = {k: t[k] for k in ("id", "arm")}
-    decision.update(face=face, layout=r["layout"], top=r["top"], cap_y=r["cap_y"], captions=r["captions"], words=len(said),
+    decision.update(face=face, webcam=bool(ctx.get("webcam")), layout=r["layout"], top=r["top"], cap_y=r["cap_y"], captions=r["captions"], words=len(said),
                     **gameplay.settle(store, pieces, r["note"], r["layout"], why))
     if note.get("side"):
         message.turned(store, cid, note["side"], bool(r["card"]))
@@ -784,9 +784,8 @@ def _analyse_and_render(cfg, store, cid, ctx, src, a_off, wlen, no_ai, created_w
     extra["ai_json"] = json.dumps(decision, ensure_ascii=False)
     shutil.rmtree(work, ignore_errors=True)
     status, err = "pending", None
-    least = max(cfg.ai.min_score, makers.MIN_SCORE) if maker else cfg.ai.min_score
-    if decision["score"] < least and not ctx.get("whole"):
-        status, err = "rejected", f"score {decision['score']} < min_score {least}: {decision['reason'][:200]}"
+    if decision["score"] < cfg.ai.min_score and not ctx.get("whole"):
+        status, err = "rejected", f"score {decision['score']} < min_score {cfg.ai.min_score}: {decision['reason'][:200]}"
     store.add_clip(cid, ctx["key"], cdir / "clip.mp4", cdir / "thumb.jpg", decision["title"], decision["description"],
                    spike, status=status, created_wall=created_wall, error=err, **extra)
     log.info("CLIP %s %s score=%s %.0fs ready in %.0fs (%s, %d captions) -> %s", cid, status.upper(),

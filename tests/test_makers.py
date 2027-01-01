@@ -1,4 +1,4 @@
-"""New videos of big creators (makers.py): fake YouTube, fake clock, no downloads."""
+"""New videos of own streamers and of big creators (makers.py): fake YouTube, fake clock, no downloads."""
 from __future__ import annotations
 
 import json
@@ -204,6 +204,17 @@ def test_a_big_moment_of_a_live_stream_goes_first(w, cfg):
     assert posting.queue(cfg, w.acct(), w.store, w.now)[0][0]["id"] == big
 
 
+def test_a_plan_speaks_of_what_is_still_to_come(w, cfg):
+    a, b, c = maker(w, score=9), maker(w, "o0", OTHER, "Other", score=8), maker(w, "t0", "UC" + "t" * 22, "Third", score=7)
+    plan = posting.plan(cfg, w.acct(), w.store, w.now, w.now + DAY)
+    assert "at" in plan[a] and "at" in plan[b] and plan[c]["why"] == "2 other clips from videos of big creators go first, and that is the most for one day"
+    posted(w, b)
+    w.now += 20 * HOUR
+    seen(w)
+    ask = lambda later: makers.waits(cfg, w.store, w.acct(), w.store.get(a), w.now + later)      # noqa: E731
+    assert ask(25 * HOUR) == "", "our numbers were read just now, whatever hour the plan is at"
+
+
 def test_what_the_judge_flags_stays_held(w):
     assert w.why(maker(w, sensitive=True)) == posting.SENSITIVE
 
@@ -334,6 +345,87 @@ def test_waiting_clips_of_creators_do_not_keep_past_streams_away(w, cfg):
     assert not makers.fill._short(cfg, w.store, w.now)
 
 
+# ---------------------------------------------------------------- new videos of the user's own streamers
+OWN = "UC" + "a" * 22
+
+
+@pytest.fixture
+def mine(w, cfg, monkeypatch):
+    """The user follows @Aa, who has a new finished video. Another creator does much better."""
+    cfg.streams[:] = ["https://www.youtube.com/@Aa", "https://www.twitch.tv/cc"]
+    found(cfg, w.now, (OTHER, ""))
+    w.feeds.update({OWN: feed(w.now, "a", new=15e6), OTHER: feed(w.now, "o", new=90e6)})
+    w.meta = {f"{v}xxxxxxxxx": {"channel_id": OWN, "handle": "Aa", "streamer": "Aa"} for v in ("a0", "c0")}
+    w.asked = []
+    monkeypatch.setattr(trends, "resolve_handle", lambda h: w.asked.append(h) or OWN)
+    w.rows = lambda: {r["channel_id"]: bool(r.get("own")) for r in makers.view(cfg, w.store)["rows"]}
+    return w
+
+
+def test_a_new_video_of_an_own_streamer_goes_first_and_takes_no_place_of_the_others(mine, cfg):
+    w = mine
+    assert OWN not in w.rows()
+    w.look()
+    j = w.jobs()[0]
+    assert (j["vid"][:2], j["max_clips"], j["maker"]) == ("a0", makers.OWN_CLIPS, True) and w.rows() == {BEAST: False, OTHER: False, OWN: True}
+    finish(cfg)
+    w.feeds[OWN] = feed(w.now, "c", new=99e6)
+    for want in ("o0", "b0"):
+        w.now += 60
+        assert w.look() and w.jobs()[0]["vid"][:2] == want, "one video a day of each"
+        finish(cfg)
+    w.now += 60
+    assert not w.look()
+    w.now += DAY - 60
+    assert w.look() and w.jobs()[0]["vid"][:2] == "c0" and w.asked == ["Aa"], "its number is asked for once"
+
+
+def test_the_streamer_of_a_running_hit_comes_before_the_others(mine, cfg, monkeypatch):
+    cfg.streams.append("https://www.youtube.com/channel/" + BEAST)
+    mine.feeds[BEAST] = feed(mine.now, new=99e6)
+    monkeypatch.setattr(growth, "follows", lambda *a: {"youtube-aa": {"run": True}})
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "a0"
+
+
+def test_the_user_takes_an_own_streamer_off_and_adds_them_again(mine, cfg):
+    mine.look()
+    makers.remove(cfg, OWN)
+    assert OWN not in mine.rows() and mine.jobs()[0]["status"] == "cancelled"
+    mine.now += 60
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "o0"
+    C.write_json_atomic(trends._p(cfg, "seeded.json"), [*makers._seeded(cfg), "trendsetters"])          # as after a trend run
+    trends.save_watchlist(cfg, [*trends.load_watchlist(cfg), {"channel_id": OWN, "handle": "Aa", "title": "Aa", "setter": True}])
+    assert mine.rows()[OWN], "in the list again, with the rules of an own streamer"
+
+
+def test_a_streamer_who_was_taken_off_does_not_come_back_when_the_number_is_forgotten(mine, cfg, monkeypatch):
+    mine.look()
+    makers.remove(cfg, OWN)
+    finish(cfg)
+    makers.again(cfg, mine.store)
+    monkeypatch.setattr(trends, "resolve_handle", lambda h: 1 / 0)
+    mine.now += 60
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "o0", "YouTube does not answer: nothing of them, and the others go on"
+    finish(cfg)
+    monkeypatch.setattr(trends, "resolve_handle", lambda h: OWN)
+    mine.now += 60
+    assert mine.look() and mine.jobs()[0]["vid"][:2] == "b0" and OWN not in mine.rows()
+
+
+def test_clips_of_an_own_streamers_video_go_out_like_clips_of_their_streams(mine, cfg):
+    w = mine
+    own = [w.clip("vod-youtube-aa", origin="vod", score=7, maker={"id": OWN, "vid": "a0", "name": "Aa", "own": True}) for _ in range(3)]
+    others = [maker(w, score=9), maker(w, "b1", score=8.5), maker(w, "o0", OTHER, "Other", score=8)]
+    assert not makers.fill._short(cfg, w.store, w.now), "they count as ready, so no past stream is needed"
+    c = w.store.get(own[0])
+    assert growth.hot(c, w.now, {"youtube-aa": {"run": True}}) and not growth.hot(w.store.get(others[0]), w.now, {"youtube-mrbeast": {"run": True}})
+    w.run(0.9)
+    sent = [i for _t, i in w.sent]
+    assert {*own} < {*sent} and len({*sent} & {*others}) == 2, "three of one video in a day, and still two of the others"
+    makers.stop(cfg, w.acct(), {"id": OWN, "vid": "a0", "name": "Aa"}, "removed")
+    assert "YouTube removed" in w.why(w.clip("vod-youtube-aa", origin="vod", maker={"id": OWN, "vid": "c0", "name": "Aa", "own": True}))
+
+
 def captions(monkeypatch, segs, lang="hi"):
     """yt-dlp that writes this track (None = the video has none). Returns the commands."""
     ran = []
@@ -383,9 +475,9 @@ def test_a_place_that_is_watched_again_lifts_the_segment_over_it(cfg):
     assert [(c["offset"], c["pre_score"]) for c in got[:4]] == [(860, 10), (600, 10), (310, 9.0), (100, 8)]
 
 
-@pytest.mark.parametrize("score, clear, payoff, left, status", [(7, "yes", "inside", 7, "pending"), (6.5, "yes", "inside", 6.5, "rejected"), (7, "partly", "unsure", 5, "rejected"),
-                                                                (8, "partly", "inside", 7, "pending"), (8, "yes", "unsure", 7, "pending"), (8.5, "no", "unsure", 6.5, "rejected")])
-def test_only_strong_and_clear_clips_of_a_creator_are_kept(rig, monkeypatch, score, clear, payoff, left, status):      # noqa: F811
+@pytest.mark.parametrize("score, clear, payoff, left, status", [(7, "yes", "inside", 7, "pending"), (4, "yes", "inside", 4, "pending"), (7, "partly", "unsure", 5, "pending"),
+                                                                (8, "partly", "inside", 7, "pending"), (8, "yes", "unsure", 7, "pending"), (5, "no", "unsure", 3, "rejected")])
+def test_each_doubt_costs_a_clip_of_a_creator_a_point_and_the_bar_is_the_usual_one(rig, monkeypatch, score, clear, payoff, left, status):      # noqa: F811
     from clipper import second
     claude(monkeypatch, lambda p: reply(score=score))
     monkeypatch.setattr(second, "look", lambda *a: {"clear": clear, "payoff": payoff, "note": "nobody knows who he is", "why": "", "end": "clean", "stop": None})

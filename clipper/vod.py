@@ -545,9 +545,13 @@ def _youtube_meta(info: dict) -> dict:
     lb = mf.get("liveBroadcastDetails") or {}
     return {"title": vd.get("title") or "", "duration": float(vd.get("lengthSeconds") or 0), "game": game,
             "handle": handle or vd.get("channelId", ""), "channel_id": vd.get("channelId", ""),
-            "streamer": vd.get("author") or handle, "air_start": _iso_epoch(lb.get("startTimestamp")), "replayed": replays(data),
+            "streamer": vd.get("author") or handle, "air_start": _iso_epoch(lb.get("startTimestamp")), "air_end": _iso_epoch(lb.get("endTimestamp")), "replayed": replays(data),
             "closed": "" if (ps := player.get("playabilityStatus") or {}).get("status", "OK") == "OK" else ps.get("reason") or ps["status"],
             "uploaded": vd.get("isLiveContent") is False}           # a finished video, never a stream (a premiere too)
+
+
+class NotReady(RuntimeError):
+    """The stream ended a short time ago: until YouTube has prepared the recording only small pieces of it can be loaded."""
 
 
 def resolve_meta(info: dict) -> dict:
@@ -583,20 +587,15 @@ def channel_url(meta: dict) -> str:
 
 def configured_source(cfg, meta: dict):
     """A sources.Source for the VOD's channel, carrying lang / detect overrides / star / display name when the
-    channel is one of the configured streams."""
+    channel is one of the configured streams. Then its key is the one of the live clips too, also for a channel that was added by its number."""
     cands = [channel_url(meta)]
     if meta["platform"] == "youtube" and meta.get("channel_id"):
         cands.append(f"https://www.youtube.com/channel/{meta['channel_id']}")
-    first = None
+    mine, found = {s.key for s in srcmod.parse_all(cfg)}, []
     for u in cands:
-        try:
-            src = srcmod.with_stream_opts(cfg, srcmod.parse_source(u, cfg.names))
-        except ValueError:
-            continue
-        first = first or src
-        if src.detect_overrides or src.lang != "en" or src.star or src.name_hint or src.niche:
-            return src
-    return first
+        with contextlib.suppress(ValueError):
+            found.append(srcmod.with_stream_opts(cfg, srcmod.parse_source(u, cfg.names)))
+    return min(found, key=lambda s: (s.key not in mine, not s.name_hint), default=None)          # of equals the first
 
 
 def moment_url(meta: dict, off: float) -> str:
@@ -704,7 +703,7 @@ def _group_of(p: Path) -> int:
 def _streamlink_bin() -> str:
     sl = find_bin("streamlink")
     if not sl:
-        raise RuntimeError("streamlink not found (run the installer again: ./install.sh on macOS, install.bat on Windows)")
+        raise FileNotFoundError("streamlink not found (run the installer again: ./install.sh on macOS, install.bat on Windows)")
     return sl
 
 
@@ -856,7 +855,7 @@ def download(cfg, ctl: JobCtl, meta: dict, start: float, end: float, workdir: Pa
                            text=True, encoding="utf-8", errors="replace", **popen_kwargs())
         full.unlink(missing_ok=True)
         if r.returncode != 0 or not out.exists():
-            raise RuntimeError(f"trim failed: {r.stderr[-300:]}")
+            raise OSError(f"trim failed: {r.stderr[-300:]}")           # not a RuntimeError: that would wait for YouTube
         return {"file": out, "dl_start": start, "dl_dur": _probe_duration(out) or span, "how": how}
     # where did the range really start? streamlink begins at the first segment boundary at/after `start`, and the file
     # keeps the stream's own timestamps, so calibrate the timestamp base with a one-segment download from offset 0
@@ -1279,7 +1278,7 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
     display = job.get("name") or srcmod.derive_display_name(src, meta.get("streamer") or "")
     lang = (job.get("lang") or (src.lang if src else "en") or "en").lower()
     handle = srcmod._safe(meta.get("handle") or meta.get("streamer") or "unknown")
-    key = f"vod-{meta['platform']}-{handle}"
+    key = f"vod-{src.key}" if src else f"vod-{meta['platform']}-{handle}"
     dcfg = srcmod.detect_cfg(cfg, src) if src else cfg.detect
     max_clips = int(job.get("max_clips") or max(3, min(20, round(span / 600))))
     ctl.set(title=meta["title"], streamer=display, duration=dur_total, game=meta.get("game"),
@@ -1340,9 +1339,11 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
     t0 = time.time()
     try:
         dl = download(cfg, ctl, meta, start, end, workdir, dl_progress)
-    except BaseException:           # else the chat goes on, writes "reading chat" into the ended job, and the queue waits for it
+    except BaseException as e:      # else the chat goes on, writes "reading chat" into the ended job, and the queue waits for it
         abort_chat.set()
         chat_thread.join(20)
+        if type(e) is RuntimeError and (meta.get("air_end") or 0) > time.time() - 86400:
+            raise NotReady(str(e)) from e
         raise
     ctl.has_video = True
     vod_path: Path = dl["file"]
@@ -1436,8 +1437,8 @@ def _pipeline(cfg, store, ctl: JobCtl, job: dict, workdir: Path) -> dict:
         cid = _clip_id(key, wall, off)
         if cid in given_up:
             continue
-        ctl.tick("rendering", f"Moment {n}/{len(cands)} at {hms(off)} ({cand['source']}, {len(made)}/{max_clips} clips)",
-                 0.52 + 0.47 * (len(made) / max_clips))
+        ctl.set(status="rendering", stage=f"Moment {n}/{len(cands)} at {hms(off)} ({cand['source']}, {len(made)}/{max_clips} clips)",       # not tick: it leaves out
+                progress=round(0.52 + 0.47 * len(made) / max_clips, 3))                                                              # what comes right after another write
         ctx = cutter.make_ctx(cfg, key, meta["platform"], display, meta.get("game") or "", meta["title"],
                               moment_url(meta, off - 12), spike, handle, niche=job.get("niche") or "",
                               source_niche=getattr(src, "niche", "") if src else "")
@@ -1575,12 +1576,12 @@ def run_job(cfg, store, job_id: str, stop: threading.Event | None = None, on_sto
         else:
             ctl.set(force=True, status="failed", stage="Failed", error="Claude did not answer for a day.", finished=time.time())
     except Exception as e:  # noqa: BLE001
-        n = int(job.get("misses") or 0)
+        n, early = int(job.get("misses") or 0), isinstance(e, NotReady)
         # nobody is there to start it again, and it used a place of the day. ValueError = this video can never be used
-        if (job.get("auto") or job.get("maker")) and not ctl.has_video and (type(e) is not ValueError or "not a bot" in str(e)) and n < 3:
+        if early or (job.get("auto") or job.get("maker")) and not ctl.has_video and (type(e) is not ValueError or "not a bot" in str(e)) and n < 3:
             log.warning("%s: the video did not come (try %d): %s", job_id, n + 1, str(e)[:300])
-            ctl.set(force=True, status="queued", stage="YouTube does not give the video. Clipper tries again by itself.", progress=0.0, owner_pid=None,
-                    misses=n + 1, not_before=time.time() + 1800.0 * 2 ** n)
+            ctl.set(force=True, status="queued", progress=0.0, owner_pid=None, misses=n + (not early), not_before=time.time() + 1800.0 * (1 if early else 2 ** n),
+                    stage="YouTube is still preparing this stream. Clipper tries again every 30 minutes." if early else "YouTube does not give the video. Clipper tries again by itself.")
         else:
             plain = getattr(e, "plain", False)          # already in the user's words
             log.warning("%s: failed: %s", job_id, e, exc_info=not plain)
@@ -1706,6 +1707,8 @@ def cli(cfg, args) -> int:
         done.set()
         signal.signal(signal.SIGINT, old)
     print(f"\n{_fmt_job(j)}\n{j.get('stage', '')}")
+    if j.get("status") == "queued":
+        print("It stays in the queue: the watcher (python -m clipper watch) tries it again.")
     for cid in j.get("clip_ids", []):
         print(f"  clip {cid}: {cfg.clips_dir / cid / 'clip.mp4'}")
     return 0 if j.get("status") == "done" else 1

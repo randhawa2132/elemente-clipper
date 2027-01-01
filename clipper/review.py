@@ -10,12 +10,14 @@ import errno
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import sys
 import threading
 import time
 import webbrowser
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
@@ -420,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
         ig_on = any(x["state"] in ("connected", "error") for x in igs)
         ig = {"connected": ig_on, "username": str((igs[0].get("handle") or igs[0].get("name") or "")).lstrip("@") if igs else "",
               "today": sum(x["today"] for x in igs), "cap": sum(x["cap"] for x in igs)}
-        return {"running": w["running"], "watching": len(w["streams"] or []), "live": [x.get("name") or k for k, x in w["live"].items()],
+        return {"page": PAGE_ID, "running": w["running"], "watching": len(w["streams"] or []), "live": [x.get("name") or k for k, x in w["live"].items()],
                 "ig": ig, "counts": counts, "transcripts": captions.stt_state(), "minutes": captions.minutes(self.cfg.captions), "uploads_today": sum(x["today"] for x in yts),
                 "cap": sum(x["cap"] for x in yts), "channels": chans, "accounts": light, "now": now, "need": setups.need(self.cfg), "ai_since": w.get("ai_since"), "blind": w.get("blind"), "disk_low": w.get("disk_low"), "backup": janitor.backup_trouble(self.cfg), "stopped": posting.stopped(self.cfg),
                 "unclear": self._unclear(accts), "ask_phone": not (Path(self.cfg.data_dir) / "phone.json").exists(), "phone_failed": ((ph := notify.phone_state(self.cfg))["on"] and ph["failed"] or {}).get("why"), "gone": len(growth.gone(self.store, now - 7 * 86400)), "news": _levels.news(self.store, now),
@@ -450,18 +452,25 @@ class Handler(BaseHTTPRequestHandler):
         if status not in STATUS_TABS and status != "uploading":
             return self._err(400, "bad status")
         now, stored = time.time(), storage.names(self.cfg, "saved")
+        d, plan, newest = self._counts(now, stored), {}, True
         if status == "pending":
-            acct = next((a for a in accounts.list(self.cfg, "youtube") if a.get("enabled", True)), None)
+            acct = min((a for a in accounts.list(self.cfg) if a.get("enabled", True)), key=lambda a: a["platform"] != "youtube", default=None)
             ranked = posting.queue(self.cfg, acct, self.store, now) if acct else [(c, 0, "") for c in sorted(self.store.list(status), key=lambda c: (-(c["score"] or 0), -(c["created_wall"] or 0)))]
+            if acct and (pc := next((a["pace"] for a in d["accounts"] if a["id"] == acct["id"]), None)):       # what waits for the user's look and gets old, then in the order they go out, then the others
+                plan, newest = posting.planned(self.cfg, acct, self.store, now, ranked, pc)
+                look = {h["id"] for h in pc["hot"]}
+                ranked.sort(key=lambda r: (r[0]["id"] not in look, plan.get(r[0]["id"], {}).get("at", math.inf)))
+            elif not acct:
+                plan = {c["id"]: {"why": "no account is connected and turned on"} for c, _pr, _reason in ranked}
             pairs = [(c, _public(c, now, storage.video_state(self.cfg, c, stored), reason, i + 1)) for i, (c, _pr, reason) in enumerate(ranked)]
         else:
             rows = self.store.list(status)
             key = "uploaded_wall" if status == "uploaded" else "created_wall"
             rows.sort(key=lambda c: -(c.get(key) or 0))
             pairs = [(c, _public(c, now, storage.video_state(self.cfg, c, stored))) for c in rows]
-        for c, d in pairs:
-            d["series"] = series.public(self.store, c)
-        self._json({**self._counts(now, stored), "status": status, "clips": self._with_posts(pairs, now)})
+        for c, p in pairs:
+            p["series"] = series.public(self.store, c)
+        self._json({**d, "status": status, "plan": plan, "planning": not newest, "clips": self._with_posts(pairs, now)})
 
     def _api_saved(self):
         now, stored = time.time(), storage.names(self.cfg, "saved")
@@ -669,6 +678,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/phone/test":
                 why = notify.phone_test(self.cfg)
                 return self._err(502, why) if why else self._json({"ok": True})
+            if route == "/api/gone":
+                growth.deleted_by_user(self.store)
+                return self._json({"ok": True})
             if route == "/api/posting":
                 if not isinstance(payload.get("stop"), bool):
                     return self._err(400, "stop must be true or false")
@@ -972,8 +984,8 @@ class Handler(BaseHTTPRequestHandler):
                 ch = payload.get("changes")
                 if not isinstance(ch, dict):
                     raise ValueError("changes must be an object")
-                gone = scout.change(self.cfg, self.store, "update", key, fields=ch)[1]
-                done = "saved"
+                e, gone = scout.change(self.cfg, self.store, "update", key, fields=ch)
+                done = f"{scout._title(e)} is {'on' if e['enabled'] else 'off'}" if set(ch) == {"enabled"} else "saved"
             elif action == "delete":
                 key = payload.get("key")
                 if not isinstance(key, str) or not key:
@@ -1492,6 +1504,7 @@ textarea.t:focus{outline:0;border-color:var(--acc);background:var(--field)}
 .cnt{position:absolute;right:0;top:-16px;font-size:11px;color:var(--dim);opacity:0;transition:opacity .15s}
 .tw:focus-within .cnt{opacity:1}.cnt.warn,.cnt.over{position:static;display:block;text-align:right;opacity:1}.cnt.warn{color:var(--warn-ink)}.cnt.over{color:var(--bad-ink)}
 .reason{color:var(--dim);font-size:13px}
+.when{color:var(--acc-text);background:var(--acc-bg);border-radius:var(--radius-sm);padding:4px 8px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;align-self:flex-start}
 .held{color:var(--warn-ink);background:var(--warn-bg);border-radius:var(--radius-sm);padding:4px 8px;font-size:12px;align-self:flex-start}
 .err{color:var(--bad-ink);background:var(--bad-bg);border-radius:var(--radius-sm);padding:5px 8px;font-size:12px;word-break:break-word}
 .sensech{display:flex;flex-wrap:wrap;gap:5px}
@@ -1632,7 +1645,7 @@ mark{background:var(--acc);color:var(--acc-ink);border-radius:3px;padding:0 1px}
  button,.tab,.filt,a.lnk,summary{min-height:40px}.seg2 button{min-height:34px}#setup a.su-go{padding:9px 16px}
  .tools select{flex:1 1 40%;max-width:none;min-width:0}
  main{padding:12px;gap:14px}
- .card{grid-template-columns:1fr}
+ .card{grid-template-columns:1fr}.card:has(.when){position:relative;padding-top:46px}.card .when{position:absolute;top:9px;left:12px}
  .media{max-height:72vh}.vid{position:static;max-height:72vh;width:auto;max-width:100%}
  .brain{grid-template-columns:repeat(2,minmax(0,1fr))}
  .lk{grid-template-columns:auto minmax(0,1fr) auto}.lk .ln{display:none}
@@ -1659,7 +1672,7 @@ mark{background:var(--acc);color:var(--acc-ink);border-radius:3px;padding:0 1px}
 <select id="who" class="more-f" aria-label="Streamer"><option value="">All streamers</option></select>
 <select id="plat" class="more-f" aria-label="Platform"><option value="">All platforms</option></select>
 <select id="nich" class="more-f" aria-label="Kind of clip"><option value="">All kinds</option></select>
-<select id="sort" class="more-f" aria-label="Order"><option value="best">Best first</option><option value="new">Newest first</option><option value="score">Highest score</option><option value="brain">Most appealing to viewers</option></select>
+<select id="sort" class="more-f" aria-label="Order"><option value="best">Clipper's order</option><option value="new">Newest first</option><option value="score">Highest score</option><option value="brain">Most appealing to viewers</option></select>
 <span class="qf more-f"><button class="filt" id="fb" aria-pressed="false" title="Bangers are the few clips that stand out most">Bangers</button><button class="filt" id="fs" aria-pressed="false">Starred streamers</button><button class="filt" id="fr" aria-pressed="false">Needs your check</button></span>
 <span id="shown"></span><button class="clr" id="clr" hidden>Clear filters</button></div>
 </header>
@@ -1682,7 +1695,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function ago(s){s=Math.max(0,s);if(s<60)return Math.floor(s)+" s ago";if(s<3600)return Math.floor(s/60)+" min ago";
  if(s<86400)return (s/3600).toFixed(1).replace(/\.0$/,"")+" h ago";return Math.floor(s/86400)+" d ago"}
-function toast(m,bad){const t=$("#toast");t.textContent=m;t.className=bad?"bad":"";clearTimeout(toast.h);toast.h=setTimeout(()=>t.textContent="",bad?9000:3500)}
+function toast(m,bad){const t=$("#toast");t.textContent=m;t.className=bad?"bad":"";clearTimeout(toast.h);toast.h=setTimeout(()=>t.textContent="",bad||m.length>70?9000:3500)}
 async function api(path,body){
  const r=await fetch(path,{method:"POST",headers:{"X-Review":"1","Content-Type":"application/json"},body:JSON.stringify(body||{})});
  let j={};try{j=await r.json()}catch(e){}
@@ -1690,7 +1703,17 @@ async function api(path,body){
 let wmInfo={};
 // how many went out, how many wait, and the one reason (posting.pace)
 const fmtNext=t=>{const d=new Date(t*1000),now=new Date();return d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+(d.toDateString()===now.toDateString()?"":" ("+d.toLocaleDateString([],{weekday:"short"})+")")};
-const paceWhy=p=>p.why.replace("{time}",p.at?fmtNext(p.at):"");
+// when each clip of "Up next" goes out by itself, or why it does not. Filled in every second, so that no card is drawn again for it.
+// shortcut: the times of the first YouTube account, like the order of the list. One line for each account when there is a second channel
+let plans={},planning=false;
+const inTime=s=>s<1?"any moment now":s<60?`in ${Math.floor(s)} s`:s<3600?`in ${Math.floor(s/60)} min ${Math.floor(s%60)} s`:`in ${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} min`;
+function whens(){for(const e of document.querySelectorAll("[data-when]")){const p=plans[e.dataset.when]||{},why=e.dataset.held||p.why||"",s=p.at-Date.now()/1000;
+ const t=p.at?`Posts ${inTime(s)}${s<1?"":", about "+fmtNext(p.at)}`:why?(why.startsWith("Check")?"":"No post planned: ")+why:planning?"Working out when it goes out":"";
+ if(e.textContent!==t)e.textContent=t;e.className=p.at?"when":"held";e.hidden=!t}}
+setInterval(whens,1000);
+const whenHtml=c=>c.status!=="pending"||c.sensitive&&c.held.startsWith("sensitive")||(c.posts||[]).some(p=>["queued","posting"].includes(p.status))?"":`<div data-when="${esc(c.id)}" data-held="${esc(c.held)}" hidden></div>`;
+const withTime=(s,t)=>s.replace("{time}",t?fmtNext(t):"").replace("..",".");      // "06:48 p.m." ends with the dot of the sentence
+const paceWhy=p=>withTime(p.why,p.at);
 const paceSum=p=>`${p.posted} of ${p.cap} posted in 24 hours, ${p.waiting?p.waiting+(p.waiting===1?" clip":" clips"):"no clips"} waiting.`;
 // ---- start page: is it working, what went out, does it need anything from me
 const sent=new Set();
@@ -1702,11 +1725,11 @@ function needs(d){const N=[],T=a=>a.platform==="instagram"?"Instagram":"YouTube"
  if(!d.running&&!hmSetup)N.push(["Clipper has stopped, so nothing is recorded or posted. Restart the computer it runs on: Clipper starts with it.","Check again",()=>load(true)]);
  for(const a of accts){const p=a.pace;if(!p)continue;
   if(a.refused)N.push([a.error,"Open YouTube Studio","https://studio.youtube.com"]);
-  else if(a.state!=="connected")N.push([`${a.name} must sign in to ${T(a)} again before clips can go out there.`,"Sign in again",a.platform==="youtube"?"/oauth/google/start?account="+encodeURIComponent(a.id):"#settings/accounts"]);
+  else if(a.state!=="connected")N.push([`${a.name} must sign in to ${T(a)} again before clips can go out there.`,"Sign in again",a.platform==="youtube"?()=>googleSignIn(a.id):"#settings/accounts"]);
   else if(p.silent&&d.running)N.push([`No clip has gone out on ${a.name} since ${fmtNext(p.silent)}. ${paceWhy(p)}`,p.waiting?"See the posting rules":"Check your streamers",p.waiting?"#accounts?rules="+encodeURIComponent(a.id):"#settings/streams"]);
   else if(p.user&&a.mode!=="auto")N.push([`${a.name} is on Manual, so only clips you post yourself go out.`,"Turn on automatic posting",async()=>{
    if(!confirm(`Let Clipper post up to ${a.cap} clips a day to ${a.name}? It starts right away. You can switch back to Manual in Settings.`))return;
-   try{await api("/api/accounts/"+encodeURIComponent(a.id),{mode:"auto"});toast(a.name+" now posts by itself")}catch(e){toast(e.message,true)}load(true)}]);
+   try{const r=await api("/api/accounts/"+encodeURIComponent(a.id),{mode:"auto"});toast(`${a.name} now posts by itself. ${paceWhy(r.account.pace)}`)}catch(e){toast(e.message,true)}load(true)}]);
   else if(p.user)N.push([`Good clips are waiting, but the posting rules of ${a.name} hold them back.`,"See what to change","#accounts?rules="+encodeURIComponent(a.id)])}
  const H=new Map();for(const a of accts)for(const h of (a.pace||{}).hot||[])H.set(h.id,h);
  for(const h of H.values())N.push([`${h.name} clip waits for your check: ${h.why}.`,"Show the clip",()=>showClip(h.id)]);
@@ -1720,7 +1743,7 @@ function needs(d){const N=[],T=a=>a.platform==="instagram"?"Instagram":"YouTube"
  for(const a of accts){const t=a.thumbs;if(!t)continue;const n=t.n===1?"1 video":t.n+" videos",show=()=>{$('#tabs [data-k="uploaded"]').click();$("#list").scrollIntoView()};
   N.push([`${n} on ${a.name} ${t.n===1?"has":"have"} no thumbnail from Clipper. ${thumbNote(t)}`,t.verify?"Verify the phone number":"Show "+(t.n===1?"it":"them"),t.verify?"https://www.youtube.com/verify":show])}
  if(d.need)N.push(d.need);
- if(d.gone)N.push([`${d.gone===1?"1 video is":d.gone+" videos are"} no longer on YouTube. If you did not delete ${d.gone===1?"it":"them"}, look for a claim or a block.`,"Open YouTube Studio","https://studio.youtube.com"]);
+ if(d.gone)N.push([`${d.gone===1?"1 video is":d.gone+" videos are"} no longer on YouTube. If you did not delete ${d.gone===1?"it":"them"}, look for a claim or a block.`,`I deleted ${d.gone===1?"it":"them"}`,async()=>{try{await api("/api/gone",{})}catch(e){toast(e.message,true)}load(true)},"Open YouTube Studio","https://studio.youtube.com"]);
  if(d.ai_since)N.push([`Claude has not answered since ${fmtNext(d.ai_since)}, so new clips wait. Clipper tries again every 10 minutes. If it lasts, check the plan and the sign-in.`,"Check the connection","#settings/ai"]);
  if(d.transcripts){const r=d.transcripts.reason,us=/ElevenLabs/.test(r)&&/credits|key/.test(r);
   N.push([`New clips have no captions since ${fmtNext(d.transcripts.since)}. ${r}`,us?"Open ElevenLabs":"Check again",us?"https://elevenlabs.io/app":()=>load(true)])}
@@ -1745,9 +1768,9 @@ function home(){const box=$("#home");box.hidden=cur!=="pending"||(!hmD&&!hmLost)
  const one=(n,i,k)=>typeof n[k+1]==="string"?`<a class="lnk${k>1?"":" post"}" href="${esc(n[k+1])}"${/^https/.test(n[k+1])?' target="_blank" rel="noopener"':""}>${esc(n[k])}</a>`:`<button type="button" class="b${k>1?"":" post"}" data-need="${i}.${k+1}">${esc(n[k])}</button>`;
  const btn=(n,i)=>{let h="";for(let k=1;k<n.length;k+=2)h+=one(n,i,k);return n.length>3?`<div class="row">${h}</div>`:h};
  const work=`<div><h2><i${on?"":' class="bad"'}></i>${hmLost?"No connection":on?"Clipper is working":"Clipper has stopped"}</h2>${on&&d.stopped?"<p><b>Posting is stopped.</b></p>":""}${on?`<p>Watching ${d.watching} streamer${d.watching===1?"":"s"}. ${L.length?"Live now: "+esc(L.slice(0,4).join(", "))+(L.length>4?" and "+(L.length-4)+" more":"")+".":d.blind?"Clipper cannot see who is live right now.":"None of them is live now."}</p>`:""}${d.news?`<p>${esc(fmtNext(d.news.at))}: ${esc(d.news.text)}</p>`:""}${on&&(d.stopped||accts.some(a=>a.enabled!==false&&a.state==="connected"))?`<button type="button" class="b" data-stop="${d.stopped?"":1}">${d.stopped?"Start posting again":"Stop posting"}</button>`:""}</div>`;
- const A=accts.filter(a=>a.pace),out=`<div>${A.length?A.map(a=>{const p=a.pace;return `<div class="hm-n">${p.posted} <small>of ${p.cap} posted in 24 hours${p.hand?", and "+p.hand+" by you":""}${A.length>1?", "+esc(a.name):""}</small></div>
-  <div class="hm-b" aria-hidden="true"><i style="width:${p.cap?Math.min(100,100*p.posted/p.cap):0}%"></i></div>${p.user||a.state!=="connected"||!on?"":`<p>${esc(paceWhy(p))}</p>`}`}).join(""):"<h2>Nothing posted yet</h2><p>Connect a channel to post from here.</p>"}
-  ${hmLast.length?`<ul aria-label="Latest posts">${hmLast.map(c=>`<li><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a></li>`).join("")}</ul>`:""}</div>`;
+ const A=accts.filter(a=>a.pace),out=`<div>${A.length?A.map(a=>{const p=a.pace;return `<div class="hm-n">${p.posted} <small>of ${p.cap} posted in 24 hours${p.hand?", and "+p.hand+" by hand":""}${A.length>1?", "+esc(a.name):""}</small></div>
+  <div class="hm-b" aria-hidden="true"><i style="width:${p.cap?Math.min(100,100*p.posted/p.cap):0}%"></i></div>${p.user||a.state!=="connected"||!on?"":`<p>${esc(paceWhy(p))}</p>`}`}).join("")+(Object.values(plans).some(p=>p.at)?"<p>Each card says when it goes out, or why it does not. A better new clip, or one you post yourself, moves the times.</p>":""):"<h2>Nothing posted yet</h2><p>Connect a channel to post from here.</p>"}
+  ${hmLast.length?`<p>Last posted:</p><ul aria-label="Last posted">${hmLast.map(c=>`<li><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a></li>`).join("")}</ul>`:""}</div>`;
  const need=N.length?`<div class="need"><h2>Needs you</h2><p>${esc(N[0][0])}</p>${btn(N[0],0)}${N.length>1?`<details><summary>${N.length-1} more</summary>${N.slice(1).map((n,i)=>`<p>${esc(n[0])}</p>${btn(n,i+1)}`).join("")}</details>`:""}</div>`
   :`<div><h2>${hmSetup?"Finish the set-up above":"Nothing needs you"}</h2>${hmSetup?"":"<p>Clipper goes on by itself.</p>"}</div>`;
  const h=`<div class="hm">${work}${out}${need}</div>`;if(h===home.h)return;
@@ -1799,7 +1822,7 @@ function brainBadges(c){return (c.brain_score!=null?`<span class="chip brainc" t
 const PLAT={youtube:"YouTube",instagram:"Instagram"};
 const shortUrl=u=>String(u||"").replace(/^https?:\/\/(www\.)?/,"").replace(/\/$/,"");
 // why a posted video has no thumbnail of ours (posting.thumb_note)
-const thumbNote=t=>t?t.why.replace("{time}",t.at?fmtNext(t.at):""):"";
+const thumbNote=t=>t?withTime(t.why,t.at):"";
 const ytId=u=>(/(?:shorts\/|youtu\.be\/|[?&]v=)([\w-]{6,20})/.exec(u)||[])[1]||"";
 function postLinks(c){
  let ls=(c.posts||[]).filter(p=>p.status==="posted"&&p.url).map(p=>({plat:p.platform,name:p.account_name||p.account_id,url:p.url,note:thumbNote(p.thumb)}));
@@ -1903,19 +1926,27 @@ function card(c){
  <span>${ago(c.age_s)}</span>${c.duration?`<span>${Math.round(c.duration)} s</span>`:""}${c.rank?`<span title="Queue position">#${c.rank}</span>`:""}</div>${scoreHtml(c)}</div>
  ${c.sensitive?`<div class="warnb">Check before posting: ${esc(c.sensitive_reason||"flagged")}</div>`:""}
  ${title}
+ ${whenHtml(c)}
  ${postLinks(c)}
  ${tags?`<div class="tags">${tags}</div>`:""}
  ${sensesHtml(c)}
  ${c.gameplay_note?`<div class="help">${esc(c.gameplay_note)}</div>`:""}
- ${c.held&&!(c.sensitive&&c.held.startsWith("sensitive"))?`<div class="held">${c.held.startsWith("Check")?"":"Held: "}${esc(c.held)}</div>`:""}
  ${c.error&&!(c.status!=="failed"&&c.error.startsWith("interrupted"))?`<div class="err">${esc(c.error)}</div>`:""}
  ${postChips(c)}
  ${more?`<div class="more-info">${more}</div>`:""}
  <div class="row">${btns.join("")}</div></div></article>`}
+// after an update the open page is the old one: it loads itself again once, but only when nothing is lost by it: no text, search, filter, choice, open box or running video
+const pageId="@@PAGE@@";let again="";try{again=sessionStorage.getItem("again")||""}catch(e){}
+function renew(id){const a=document.activeElement;
+ if(id===pageId||id===again||drafts.size||svSel.size||q||svShow||onlyB||onlyS||onlyR||onlyL||showN>PAGE_N||popId||$("body.cp")||a&&a.matches("input,textarea,select")||[...document.querySelectorAll("video")].some(v=>!v.paused))return false;
+ try{sessionStorage.setItem("again",id)}catch(e){return false}
+ location.reload();return true}
 async function load(force){
  if(busy)return;
  const tab=cur,r=await fetch(tab==="saved"?"/api/saved":"/api/clips?status="+tab);if(!r.ok)return gone();const d=await r.json();
+ if(renew(d.page||""))return;
  if(tab!==cur)return load(force);      // another tab was opened meanwhile
+ if(tab==="pending"){plans=d.plan||{};planning=!!d.planning;whens()}
  head(d);svInfo={storage:d.storage,total_bytes:d.total_bytes};
  const sig=sigOf(d.clips);
  let anyPosting=false;
@@ -1929,7 +1960,7 @@ async function load(force){
    if((was==="posting"||was==="queued")&&p.status==="posted")toast("Posted to "+(p.account_name||p.account_id)+(p.url?": "+p.url:""));
    if((was==="posting"||was==="queued")&&p.status==="failed")toast((p.account_name||p.account_id)+": "+(p.error||"post did not complete"),true);
    postPrev[k]=p.status}}
- clearTimeout(load.h);if(anyPosting)load.h=setTimeout(()=>load(false).catch(()=>{}),3000);
+ clearTimeout(load.h);if(anyPosting||d.planning)load.h=setTimeout(()=>load(false).catch(()=>{}),3000);
  home();
  if(!force&&sig===lastSig){if(cur==="saved")savedBar(svVisible,svFiltered);return}
  // do not rebuild while the user is typing or a video is playing
@@ -1969,13 +2000,13 @@ function render(){
  $("#clr").hidden=!filtered;{const n=[who,plat,nicheF,onlyB,onlyS,onlyR,onlyL].filter(Boolean).length;$("#flt").textContent=n?"Filters ("+n+")":"Filters";$("#flt").classList.toggle("on",n>0)}
  savedBar(shown,filtered);
  if(typeof feedSync==="function")feedSync(shown,filtered);
- if(view==="feed"&&typeof feedRender==="function"){stopVideos("#list");feedRender(shown,filtered);return}
+ if(view==="feed"&&typeof feedRender==="function"){stopVideos("#list");feedRender(shown,filtered);whens();return}
  const page=shown.slice(0,showN),sets=cur==="saved"?page.map(c=>[c]):setsOf(page);
  const ids=new Set(cur==="saved"?page.filter(c=>c.has_video).map(c=>c.id):[]);
  fillList(page.length?sets.map(partSet).join("")+(shown.length>showN?`<button class="more" id="more">Show more (${shown.length-showN} left)</button>`:"")
   :`<div class="empty">${filtered||(cur==="saved"&&svShow&&clips.length)?"No clips match these filters.":cur==="saved"?"No saved videos yet. Posted and rejected videos appear here.":cur==="pending"?"No clips are waiting. New ones appear here after your streamers go live.":cur==="uploaded"?"Nothing posted yet.":cur==="failed"?"Nothing failed.":"Nothing here."}</div>`,
   new Set([...document.querySelectorAll("#list .card.sv.open")].filter(k=>ids.has(k.dataset.id))));
- putDrafts();document.querySelectorAll(".card textarea.t").forEach(cnt);
+ putDrafts();whens();document.querySelectorAll(".card textarea.t").forEach(cnt);
  if(popId&&!document.querySelector(`.card[data-id="${CSS.escape(popId)}"]`))closePicker()}
 $("#saved").addEventListener("click",e=>{const f=e.target.closest("[data-sv]");
  if(f){svShow=f.dataset.sv;showN=PAGE_N;render()}else if(e.target.closest("#sv-del"))savedDelete()});
@@ -2123,3 +2154,5 @@ PAGE = (PAGE.replace("@@ICON@@", ICON, 1).replace("@@MARK@@", MARK, 1).replace("
         .replace('<main id="list"></main>', '<main id="list"></main>' + _panel.HTML, 1)
         .replace("</script></body></html>", "</script><script>" + _panel.JS + "</script><script>" + _viewers.JS + "</script><script>" + _setups.JS + "</script><script>" + _growth.JS + "</script></body></html>", 1)
         .replace("<!--viewers-nav-->", _viewers.NAV + _growth.NAV, 1).replace("<!--viewers-->", _viewers.HTML.replace("<!--setup-->", _setups.HTML, 1) + _growth.HTML, 1))
+PAGE_ID = f"{zlib.crc32(PAGE.encode()):08x}"          # another one after an update: an open page sees it and loads itself again
+PAGE = PAGE.replace("@@PAGE@@", PAGE_ID, 1)

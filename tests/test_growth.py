@@ -77,7 +77,7 @@ def test_posts_between_two_ages_are_read_once_at_their_own_age(world, cfg, monke
     r = growth.record(w.store)
     assert (r["views"], r["goal"]) == (17581, 21097) and growth.best(w.store)[0]["views"] == 17581
     assert "video000001" not in {x["video_id"] for x in growth.results(w.store)}, "it is no reading at 48 hours, so nothing is compared with it"
-    assert not growth.follows(w.store, w.now) and all(x["age"] >= 0 for x in r["new"])
+    assert not growth.follows(w.store, w.now) and all(x["age"] is None or x["age"] >= 0 for x in r["new"])
     n = len(calls)
     assert growth.read(cfg, w.store, w.now + HOUR) == 0 and {*calls[n].split(",")} == {"video000003", "video000004", "video000001", "video000002"}, "(1 and 2 are only asked along) the one that is gone is asked for a second time to be sure, the young one every hour"
     growth.read(cfg, w.store, w.now + 3.1 * DAY)
@@ -193,6 +193,12 @@ def test_a_video_that_vanished_is_told_once_and_only_when_it_is_sure(world, cfg,
     fail.clear()
     assert look(0.1) == (10, 0) and look(0.4) == (13, 3)
     assert "3 videos vanished" in levels.faults(cfg, w.store, w.now)["gone"] and w.notices == []
+    growth.deleted_by_user(w.store)
+    assert look(0.4) == (0, 0) and "gone" not in levels.faults(cfg, w.store, w.now), "the user said: I deleted them"
+    put(w.store, 14, w.now - 3 * HOUR, None)        # one must be there, else it is no answer
+    assert look(1) == (0, 0)
+    away.add("video000013")
+    assert look(3) == (0, 0) and look(0.4) == (1, 1), "the next one is told again"
     away.clear()
     assert look(6) [1] == 0, "back again"
 
@@ -303,6 +309,19 @@ def test_week_against_week(world):
     assert growth.week(w.store, w.now)["state"] == "early"
 
 
+def test_a_new_clip_shows_its_newest_number_from_the_first_reading_on(world, cfg):
+    """31 December: the best new video had 23,000 views, and the page did not name it, because it had no reading at a fixed age yet."""
+    w = world()
+    put(w.store, 1, w.now - 19 * HOUR, 23102, age=growth.NOW)
+    put(w.store, 2, w.now - 30 * HOUR, 1964, age=24)
+    w.store._run("INSERT INTO results(video_id, clip_id, account_id, age, views, likes, read_wall) VALUES('video000002','p2','yt-a',?,2100,1,?)", (growth.NOW, w.now))
+    w.store._run("UPDATE results SET read_wall=? WHERE video_id='video000001'", (w.now,))
+    growth.facts(cfg, w.store)
+    a, b = growth.record(w.store)["new"]
+    assert (a["now"], a["hours"], a["views"], a["best"]) == (23102, 19, None, None)
+    assert (b["now"], b["hours"], b["views"], b["age"], b["best"]) == (2100, 30, 1964, 24, 1964)
+
+
 def test_the_record_and_the_page(world, cfg):
     w = world()
     assert growth_page.get(cfg, w.store)["record"] is None
@@ -401,6 +420,16 @@ def hit(w, views=24400, frozen=0.0, days=2.6):
     w.store._run("UPDATE posts SET features=json_set(features,'$.clean',json('false'),'$.frozen',?) WHERE clip_id=?", (frozen, cid))
     growth._kept.clear()
     return cid
+
+
+def test_a_hit_that_was_never_measured_counts_when_it_was_made_after_the_repair(world):
+    """31 December: the best video of the channel (31,000 views in 18 hours) came from the old version, which did not look at the first seconds."""
+    w = world()
+    hit(w, frozen=None)
+    assert not growth.runs(w.store, w.now)
+    w.store._run("UPDATE posts SET features=json_set(features,'$.clean',json('true')) WHERE json_extract(features,'$.clean')=0", ())
+    w.now += HOUR
+    assert [r["views"] for r in growth.runs(w.store, w.now)] == [24400]
 
 
 @pytest.mark.parametrize("views, frozen, run", [(24400, 0.0, True), (999, 0.0, False), (24400, 1.2, False), (24400, None, False)])
@@ -626,6 +655,7 @@ def test_a_free_place_needs_no_question(world, phone):
     w = world()
     listen(w)
     full(w, 12)
+    w.now = max(w.now, posting.next_slot(w.acct(), w.store, w.now)[0] - 600)       # the next post is near, whatever gap was drawn
     w.clip("youtube-star", 8.0), w.clip("youtube-b", 5.0)
     posting.tell_no_place(w.cfg, w.acct(), w.store, w.now)
     assert not got

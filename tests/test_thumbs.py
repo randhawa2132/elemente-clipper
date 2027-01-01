@@ -19,6 +19,14 @@ KNOWN = {"CarryMinati": {"kind": "creator", "spellings": ["CarryMinati"], "heard
          "Scout": {"kind": "creator", "spellings": ["Scout"], "heard": [], "short": [], "handle": "", "channel_id": "", "mention": True}}
 
 
+nearer = thumbs._again
+
+
+@pytest.fixture(autouse=True)
+def _made_up_faces(monkeypatch):
+    monkeypatch.setattr(thumbs, "_again", lambda *a: True)
+
+
 def ctx(said="we have only 3 people left. and no logic", titles=("english", "hinglish", "hindi"), **kw):
     return {"key": "k", "platform": "youtube", "display_name": "CarryUnlocked", "handle": "carryunlocked", "stream_title": "Among Us", "game": "",
             "url": "", "subjects": [], "words": [(w, i, i + 0.5) for i, w in enumerate(said.split())], "audience": {"titles": list(titles)}, **kw}
@@ -392,6 +400,67 @@ def test_no_face_that_looks_down_is_soft_or_empty(tmp_path, monkeypatch):
     assert picked([a], {"how": 0.02}) == (0, True) and picked([a], {"how": 0.02}, cam=[0, 0.5, 0.25, 0.5]) == (0, False)     # there the game is better
 
 
+def test_a_face_that_leans_out_of_the_webcam_loses(tmp_path, monkeypatch):
+    """31 December, the second live clip: the picture showed a mouth and a nose, the eyes were above the edge of the webcam."""
+    for n in "abc":
+        Image.effect_noise((640, 360), 60).convert("RGB").save(tmp_path / f"{n}.png")
+    a, b, c = (tmp_path / f"{n}.png" for n in "abc")
+    cam, face = [0.6, 0.5, 0.4, 0.5], {"turn": 0.1, "open": 0.9, "down": 5}         # the webcam begins at 384, 180
+
+    def picked(files, *rows):
+        it = iter(rows * 2)
+        monkeypatch.setattr(thumbs, "_look", lambda *_: [{**face, **dict(zip(("box", "how"), next(it)))}])
+        got = thumbs.pick(files, list(range(len(files))), 0.0, cam, None, edges)
+        return got["t"], bool(got["face"])
+    edges, (out, seen, inside) = True, ((450, 146, 80, 100), (450, 171, 80, 100), (450, 200, 80, 100))          # 34 %, 9 % and nothing of the face is cut
+    assert picked([a, b], (out, 0.44), (inside, 0.12)) == (1, True)
+    assert picked([a, b, c], (out, 0.44), (seen, 1.0), (inside, 0.2)) == (1, True), "a little hair is missing: the strongest reaction still wins"
+    assert picked([a], (out, 0.44)) == (0, False), "no eyes at all: the game is better"
+    assert picked([a, b], ((450, 154, 80, 100), 1.0), (inside, 0.12)) == (1, True), "26 % is cut: however strong, the face with eyes is taken"
+    assert picked([a, b], ((352, 200, 80, 100), 0.5), (inside, 0.12)) == (1, True), "half of it is beside the webcam"
+    assert picked([a, b], ((440, 130, 140, 155), 1.0), ((440, 185, 140, 155), 0.12)) == (1, True), "a face that fills the webcam, as on 31 December"
+    pair = ((450, 160, 80, 100), 0.3), (inside, 0.2)
+    assert picked([a, b], *pair) == (1, True), "20 % is cut: a little more expression does not make up for it"
+    edges = False
+    assert picked([a, b], *pair) == (0, True), "without edges the stronger reaction wins"
+    cam[:], edges = [0.1, 0.1, 0.7, 0.4], True          # a webcam as wide as the finder allows
+    assert picked([a], ((160, 0, 80, 90), 0.44)) == (0, False)
+    cam[:], edges = [0.6, 0.5, 0.13, 0.28], False       # 83 x 101: no webcam but the place of a face that moves
+    assert picked([a, b], ((384, 150, 80, 100), 1.0), ((384, 185, 80, 100), 0.12)) == (0, True)
+    assert picked([a, b], ((384, 150, 80, 74), 1.0), ((384, 185, 80, 100), 0.12)) == (0, True)
+
+
+@pytest.mark.parametrize("found,want", [({0.3, 0.8}, True), ({0.3}, False), ({0.8}, False), ((), False)])
+def test_a_face_is_still_one_from_nearer(monkeypatch, found, want):
+    """31 December: a spot on a wall was a face in the whole picture, so the thumbnail was an empty room."""
+    box = (300, 100, 60, 80)
+    parts = {round(m, 1): ((300 - 60 * m) / 640, (100 - 80 * m) / 360) for m in (0.3, 0.8)}
+    monkeypatch.setattr(thumbs, "_look", lambda im, part, root: [{"box": (302, 98, 62, 80)}] if any(part[:2] == pytest.approx(parts[m]) for m in found) else [{"box": (420, 100, 60, 80)}])
+    assert nearer({"box": box}, Image.new("RGB", (640, 360)), None) is want
+
+
+def test_the_next_best_face_is_taken_when_the_best_is_none(tmp_path, monkeypatch):
+    files = [tmp_path / "a.png", tmp_path / "b.png"]
+    for f in files:
+        Image.effect_noise((640, 360), 60).convert("RGB").save(f)
+    how = iter([0.9, 0.3] * 2)
+    monkeypatch.setattr(thumbs, "_look", lambda *a: [{"box": (200, 80, 90, 120), "turn": 0.1, "down": 5, "open": 0.9, "how": next(how)}])
+    monkeypatch.setattr(thumbs, "_again", lambda face, *a: face["how"] < 0.5)
+    assert thumbs.pick(files, [0, 1], 0.0)["t"] == 1
+    monkeypatch.setattr(thumbs, "_again", lambda *a: False)
+    how = iter([0.9, 0.3] * 2)
+    assert thumbs.pick(files, [0, 1], 0.0)["face"] is None
+
+
+def test_only_a_webcam_has_edges(cfg, tmp_path, monkeypatch):
+    from clipper import cutter, senses
+    monkeypatch.setattr(senses, "_probe", lambda *a: 1 / 0)
+    for box in ([0.7, 0.6, 0.3, 0.3], None):
+        ctx = {"key": "youtube-a"}
+        monkeypatch.setattr(cutter, "find_facecam", lambda *a: box)
+        assert cutter.find_face(cfg, ctx, tmp_path / "x.ts", 0.0, 10.0, tmp_path) == box == ctx["webcam"]
+
+
 def test_a_person_who_walks_around_is_found(tmp_path, monkeypatch):
     files = []
     for i in range(12):
@@ -409,7 +478,8 @@ def test_a_person_who_walks_around_is_found(tmp_path, monkeypatch):
     assert not thumbs.pick(files, list(range(12)), 0.0)["face"]
 
 
-def test_a_corner_that_is_only_a_guess_does_not_hide_a_large_face(tmp_path, monkeypatch):
+@pytest.mark.parametrize("place", [None, (0.03, 0.55, 0.1, 0.2)])         # a corner; where the face was at one moment of a walk (31 December: a smeared face, while the clip was full of clear ones)
+def test_a_place_that_is_only_a_guess_does_not_hide_a_large_face(tmp_path, monkeypatch, place):
     files = []
     for i in range(12):
         Image.effect_noise((640, 360), 60).convert("RGB").save(tmp_path / f"{i:02}.png")
@@ -420,11 +490,16 @@ def test_a_corner_that_is_only_a_guess_does_not_hide_a_large_face(tmp_path, monk
         i = nr[im.tobytes()]
         if part is None:
             return [{"box": (200, 80, 80, big), "turn": 0.1, "down": 5, "open": 0.9, "how": 0.6}] if i == 7 else []
-        return [{"box": (20, 200, 50, 60), "turn": 0.6, "down": 5, "open": 0.9, "how": 0.1}] if part == thumbs._PARTS[0] and i in (0, 2, 4) else []
+        return [{"box": (20, 200, 50, 60), "turn": 0.6, "down": 5, "open": 0.9, "how": 0.1}] if part == (place or thumbs._PARTS[0]) and i in (0, 2, 4) else []
     monkeypatch.setattr(thumbs, "_look", look)
-    assert thumbs.pick(files, list(range(12)), 0.0)["t"] == 7
-    monkeypatch.setattr(thumbs, "_look", lambda *a: look(*a, big=50))          # a small one in the whole picture: the corner stays
-    assert thumbs.pick(files, list(range(12)), 0.0)["t"] in (0, 2, 4)
+    assert thumbs.pick(files, list(range(12)), 0.0, place)["t"] == 7
+    if place:
+        assert thumbs.pick(files, list(range(12)), 0.0, place, edges=True)["t"] in (0, 2, 4), "a webcam stays where it is"
+    with monkeypatch.context() as m:
+        m.setattr(thumbs, "_again", lambda face, *a: face["box"][3] != 100)          # from nearer the large one is no face: then the place is asked
+        assert thumbs.pick(files, list(range(12)), 0.0, place)["face"] == (20, 200, 50, 60)
+    monkeypatch.setattr(thumbs, "_look", lambda *a: look(*a, big=50))          # a small one in the whole picture: the place stays
+    assert thumbs.pick(files, list(range(12)), 0.0, place)["t"] in (0, 2, 4)
 
 
 @pytest.mark.parametrize("text,want", [("hindi", "PART 2"), ("english", "PART 2"), (None, "PART 2"), ("portuguese", "PARTE 2"), ("german", "TEIL 2"), ("tamil", "பாகம் 2")])
@@ -632,7 +707,7 @@ def test_the_page_says_why_a_thumbnail_is_missing(tube, cfg, status, reason, why
 
 
 def test_the_page_gets_the_reason_and_hides_post_on_a_fault(cfg):
-    assert 'if(vid&&!c.fault&&' in review.PAGE and '<textarea class="t"' in review.PAGE and "c.held" in review._panel.FEED_JS
+    assert 'if(vid&&!c.fault&&' in review.PAGE and '<textarea class="t"' in review.PAGE and "data-held" in review.PAGE and "whenHtml(c)" in review._panel.FEED_JS
 
 
 def test_what_the_ai_was_shown_is_deleted(cfg, monkeypatch):

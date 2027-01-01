@@ -788,8 +788,8 @@ def pick_burst_frames(times: list[float], signals: dict | None, k: int = 4) -> l
 
 # ---------------------------------------------------------------- 7. analyse
 def analyse(src, start: float = 0.0, dur: float | None = None, words=None, chat=None, loudness=None,
-            weights=None, crop=None, budget: str = "full", root=None, faces_fps: float = 2.0) -> dict:
-    """Run the senses allowed by `budget` and return curve, peaks, raw signals, timing, reason."""
+            weights=None, crop=None, budget: str = "full", root=None, faces_fps: float = 2.0, workers: int | None = None) -> dict:
+    """Run the senses allowed by `budget` and return curve, peaks, raw signals, timing, reason. workers=1: one after the other."""
     if dur is None:
         dur = max(0.0, _probe(src)[2] - start)
     end = start + dur
@@ -820,7 +820,7 @@ def analyse(src, start: float = 0.0, dur: float | None = None, words=None, chat=
     if budget == "full":
         jobs["motion"] = lambda: motion(src, start, dur)
     if jobs:
-        with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        with ThreadPoolExecutor(max_workers=workers or len(jobs)) as ex:
             futs = {k: ex.submit(timed, k, fn) for k, fn in jobs.items()}
             for k, f in futs.items():
                 signals[k] = f.result()

@@ -95,7 +95,7 @@ DEFAULTS: dict = {
                 "min_score_autopost": 5, "per_streamer_daily_cap": 8,
                 "max_age_hours": 48,
                 "fill_from_past": True,       # cut past streams by itself when an Auto account runs out of clips (fill.py)
-                "big_creators": True,         # cut new videos of big creators who do not stream (makers.py)
+                "big_creators": True,         # cut new videos of the own streamers and of big creators who do not stream (makers.py)
                 "new_choice": False,          # rank clips by what our own posts brought (growth.py). Off: it did not beat the old score on old clips
                 "title_template": "{kw_prefix}{streamer} {hook}",
                 "description_template": "{streamer} {hook} in {game_phrase}.\n{kw} clips from {streamer}'s live stream.\n\n{hashtags}",

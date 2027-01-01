@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib
 import os
 import pkgutil
+import subprocess
 import sys
 import types
 
@@ -531,3 +532,14 @@ def test_every_module_imports():
     assert {"platform_utils", "fonts", "cutter", "notify", "accounts", "vod", "trends", "review", "__main__"} <= set(names)
     for n in names:
         importlib.import_module(f"clipper.{n}")
+
+
+def test_the_graphics_card_gets_a_full_picture_first(tmp_path):
+    """A .ts opens in the middle of a group of pictures, and the card refuses pictures that build on what it never got."""
+    src, out, each = tmp_path / "s.ts", tmp_path / "o.ts", pu.card_args()[1]
+    subprocess.run([C.find_bin("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=12", "-c:v", "libx264", "-g", "120", "-pix_fmt", "yuv420p", str(src)], check=True)
+
+    def first(*more):
+        subprocess.run([C.find_bin("ffmpeg"), "-v", "error", "-y", *more, "-ss", "6", "-i", str(src), "-map", "0:v", "-c", "copy", "-copyinkf", str(out)], check=True)
+        return subprocess.run([C.find_bin("ffprobe"), "-v", "error", "-show_entries", "packet=flags", "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True).stdout[0]
+    assert first() == "_" and first(*each[each.index("-bsf:v"):]) == "K"

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from clipper import ai, brain, check, cutter, finder, gameplay, imports, notify, platform_utils as pu, review, second, stock, story, thumbs, vod
+from clipper import ai, brain, check, cutter, finder, gameplay, imports, notify, platform_utils as pu, review, scout, second, stock, story, thumbs, vod
 from clipper.store import Store
 from test_transcripts import ctx, eleven, reply      # noqa: F401  (eleven is a fixture)
 
@@ -117,6 +117,61 @@ def past(cfg, monkeypatch, tmp_path):
             j = vod.add_job(jobs, url=f"https://www.youtube.com/watch?v={vid}", input_url="u", platform="youtube", vid=vid, max_clips=20)
         return j, [vod._clip_id("vod-youtube-a", 1.7e9 + o, o) for o in offsets]
     return go
+
+
+def test_a_stream_that_has_just_ended_is_tried_again_until_youtube_has_it(cfg, past, monkeypatch):
+    """For an hour or more YouTube gives only small pieces: a link pasted in that time said "Failed" with the words of ffmpeg."""
+    store, ended = Store(cfg.db_path), [600.0]
+    j, _ids = past([])
+    meta = vod.resolve_meta({})
+    monkeypatch.setattr(vod, "resolve_meta", lambda info: {**meta, "air_end": time.time() - ended[0]})
+    monkeypatch.setattr(vod, "download", lambda *a: (_ for _ in ()).throw(RuntimeError("YouTube download (yt-dlp) failed: 110.70KiB")))
+    for _ in range(5):                      # more tries than a video that does not come at all
+        assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "queued"
+        with vod._txn(cfg) as jobs:
+            assert "still preparing" in jobs[j]["stage"] and 1700 < jobs[j]["not_before"] - time.time() < 1900 and not jobs[j].get("misses")
+            jobs[j]["not_before"] = 0
+    ended[0] = 2 * 86400.0
+    assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "failed"
+    ended[0], (j, _ids) = 600.0, past([])
+    monkeypatch.setattr(vod, "find_bin", lambda name: None)
+    monkeypatch.setattr(vod, "download", lambda *a: vod._streamlink_bin())
+    assert vod._claim_next(cfg) == j and "streamlink not found" in vod.run_job(cfg, store, j)["error"], "a program that is missing does not come by waiting"
+
+
+def test_a_cut_that_fails_on_this_computer_does_not_wait_for_youtube(cfg, monkeypatch, tmp_path):
+    monkeypatch.setattr(vod, "_streamlink_bin", lambda: "streamlink")
+    monkeypatch.setattr(vod, "_run", lambda cmd, ctl, logf, out, *a, **k: out.write_bytes(b"not a video") and 0)
+    with pytest.raises(OSError, match="trim failed"):          # a RuntimeError would be tried again for a day, and the page would name YouTube
+        vod.download(cfg, None, {"platform": "twitch", "url": "u"}, 60.0, 120.0, tmp_path, lambda *a: None)
+
+
+@pytest.mark.parametrize("opts, names", [({}, {}), ({"lang": "hi"}, {}), ({}, {"@a": "Also has a name"})])
+def test_a_channel_added_by_its_number_is_one_streamer_live_and_in_past_streams(cfg, past, monkeypatch, opts, names):
+    """Its live clips had another key than its past streams: the same moment could come twice, and the limits for one streamer counted apart."""
+    number, store, made = "UC" + "x" * 22, Store(cfg.db_path), []
+    url = f"https://www.youtube.com/channel/{number}"
+    j, _ids = past([300.0])
+    meta = vod.resolve_meta({})
+    monkeypatch.setattr(vod, "resolve_meta", lambda info: {**meta, "channel_id": number})
+    monkeypatch.setattr(cutter, "analyse_and_render", lambda cfg, store, cid, c, *a: made.append((c["key"], c["lang"])) or {"status": "rejected", "score": 1, "title": "t"})
+    cfg.streams, cfg.stream_opts, cfg.names = [url], {url: opts}, names
+    assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "done"
+    assert made == [(f"vod-{vod.srcmod.parse_all(cfg)[0].key}", opts.get("lang", "en"))]
+
+
+def test_the_page_counts_the_clips_of_a_past_stream(cfg, past, monkeypatch):
+    """31 December: it said "0/8 clips" for a quarter of an hour, while six were made."""
+    store, seen = Store(cfg.db_path), []
+    j, _ids = past([120.0, 300.0, 600.0])
+
+    def make(cfg, store, cid, c, *a):
+        seen.append(vod.get_job(cfg, j)["stage"])
+        store.add_clip(cid, c["key"], "x", "", "t", "", {}, stream_key=c["key"])
+        return {"status": "pending", "score": 7, "title": "t"}
+    monkeypatch.setattr(cutter, "analyse_and_render", make)
+    assert vod._claim_next(cfg) == j and vod.run_job(cfg, store, j)["status"] == "done"
+    assert [s.split()[1] + " " + s.split()[-2] for s in seen] == ["1/3 0/20", "2/3 1/20", "3/3 2/20"]
 
 
 def test_the_other_moments_of_a_past_stream_are_made(cfg, past, monkeypatch):
@@ -546,3 +601,14 @@ def test_a_word_that_is_mostly_outside_the_cut_is_no_caption(cfg, tmp_path, monk
     monkeypatch.setattr(second, "prompt", lambda title, said, *a: said)
     second.look(cfg, tmp_path / "x.mp4", 0.0, {"title": "t", "start": 1.0, "end": 6.0}, words, tmp_path, "")
     assert asked[1] == cutter._clip_words(words, 1.0, 6.0) and asked[1][-1][2] == 5.0, "no word ends after the last picture"
+
+
+@pytest.mark.parametrize("live", [set(), {"youtube-a"}])
+def test_a_past_stream_leaves_a_place_for_the_clips_of_who_is_live(cfg, monkeypatch, live):
+    """31 December: the scan of a past stream held both ffmpeg places, and a live clip took 7 minutes instead of 1."""
+    seen = []
+    monkeypatch.setattr(scout, "_status", lambda c: (True, live, False))
+    monkeypatch.setattr(brain, "available", lambda c: True)
+    monkeypatch.setattr(brain.S, "analyse", lambda *a, **k: seen.append(k.get("workers")) or {"signals": {}, "timing": {}})
+    brain.scan_video(cfg, "x.ts", 1200.0, "full", None)
+    assert seen == [1 if live else None] * 2
