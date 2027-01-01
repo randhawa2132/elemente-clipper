@@ -1938,7 +1938,7 @@ function card(c){
 // after an update the open page is the old one: it loads itself again once, but only when nothing is lost by it: no text, search, filter, choice, open box or running video
 const pageId="@@PAGE@@";let again="";try{again=sessionStorage.getItem("again")||""}catch(e){}
 function renew(id){const a=document.activeElement;
- if(id===pageId||id===again||drafts.size||svSel.size||q||onlyB||onlyS||onlyR||onlyL||popId||$("body.cp")||a&&a.matches("input,textarea,select")||[...document.querySelectorAll("video")].some(v=>!v.paused))return false;
+ if(id===pageId||id===again||drafts.size||svSel.size||q||svShow||onlyB||onlyS||onlyR||onlyL||showN>PAGE_N||popId||$("body.cp")||a&&a.matches("input,textarea,select")||[...document.querySelectorAll("video")].some(v=>!v.paused))return false;
  try{sessionStorage.setItem("again",id)}catch(e){return false}
  location.reload();return true}
 async function load(force){
