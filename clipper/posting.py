@@ -1425,7 +1425,7 @@ def pace(cfg, acct: dict, store, now: float | None = None, running: bool = True,
     elif retry > max(at, now):
         at, why = retry, "The last upload failed. Clipper tries the next clip at about {time}."
     elif held == "quiet":
-        why = "Clipper waits during the quiet hours, when your viewers sleep. Only a big moment goes out sooner. The next usual post comes at about {time}."
+        why = "Clipper waits during the quiet hours, when your viewers sleep. Only a big moment goes out sooner. The next post comes at about {time}."
     else:
         why = "Next post at about {time}."
     if off:

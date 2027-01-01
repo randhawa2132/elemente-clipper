@@ -1040,7 +1040,7 @@ Standard library only. Binds to 127.0.0.1. Run with `serve(cfg, port=8765)`.
 
 </details>
 
-2148 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
+2158 lines. Uses: accounts, audience, captions, config, export, fill, finder, gameplay, growth, growth_page, imports, instagram, janitor, levels, makers, names, niches, notify, panel, platform_utils, posting, review_accounts, scout, secrets, series, setups, setups_page, sources, storage, store, tags, thumbs, trends, viewers_page, vod, watermark, youtube. Used by: __main__, selftest. Tests that import it: test_cut_faults, test_fix_posting, test_gameplay, test_layout, test_look, test_pace, test_review_31, test_setup_card, test_storage, test_thumbs, test_workflow.
 
 ### `clipper/review_accounts.py`
 

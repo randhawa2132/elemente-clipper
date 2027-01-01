@@ -17,7 +17,7 @@ from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 from httplib2 import Response, ServerNotFoundError
 
-from clipper import accounts, audience, growth, notify, posting, storage, watermark, youtube
+from clipper import accounts, audience, growth, notify, posting, review, storage, watermark, youtube
 from clipper.config import write_json_atomic
 from clipper.store import ClipKept, Store
 
@@ -1028,6 +1028,12 @@ def test_every_card_says_when_it_goes_out_or_why_not(cfg, api, monkeypatch):
     accounts.add_instagram(cfg, connection_id="meta-1", ig_user_id="1234567", username="me", mode="auto")
     monkeypatch.setattr(accounts, "state", lambda *a: "connected")
     assert "at" in page()["plan"]["c1"], "without YouTube the times of the next account"
+
+
+def test_an_open_page_can_see_that_it_is_the_old_one(api):
+    """31 December: the timer was live, and the page that was open did not show it."""
+    now = json.loads(api.get("/api/clips?status=pending")[1])["page"]
+    assert now == review.PAGE_ID and f'pageId="{now}"' in api.get("/")[1] and "@@PAGE@@" not in review.PAGE
 
 
 # ---------------------------------------------------------------- nothing goes out for a day

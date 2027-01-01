@@ -1069,7 +1069,7 @@ function buildSettings(a){
  adv.append(
    fld("min_gap_min","Shortest time between posts (minutes)",gmin),
    fld("max_gap_min","Longest time between posts (minutes)",gmax,"Clipper picks a random time between the two, shorter when it is behind."),
-   fld("per_streamer_daily","Most posts a day from one streamer",psd,"Live and past streams count together. Usual clips stop at 4 a day. Big moments may use the whole number, a streamer who is doing well 10 more."),
+   fld("per_streamer_daily","Most posts a day from one streamer",psd,"Live and past streams count together. After 4 clips in 24 hours only big moments of this streamer still go out. A streamer who is doing well gets 10 more."),
    fld("ramp","Slow start (posts a day for week 1, week 2, ...)",ramp,"The last number stays. Empty = no slow start."),
    fld("ramp_start","Slow start begins on",rst,"Empty = the day of the first post."),
    fld("max_age_hours","Oldest clip to post (hours)",age),

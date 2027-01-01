@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import webbrowser
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
@@ -421,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
         ig_on = any(x["state"] in ("connected", "error") for x in igs)
         ig = {"connected": ig_on, "username": str((igs[0].get("handle") or igs[0].get("name") or "")).lstrip("@") if igs else "",
               "today": sum(x["today"] for x in igs), "cap": sum(x["cap"] for x in igs)}
-        return {"running": w["running"], "watching": len(w["streams"] or []), "live": [x.get("name") or k for k, x in w["live"].items()],
+        return {"page": PAGE_ID, "running": w["running"], "watching": len(w["streams"] or []), "live": [x.get("name") or k for k, x in w["live"].items()],
                 "ig": ig, "counts": counts, "transcripts": captions.stt_state(), "minutes": captions.minutes(self.cfg.captions), "uploads_today": sum(x["today"] for x in yts),
                 "cap": sum(x["cap"] for x in yts), "channels": chans, "accounts": light, "now": now, "need": setups.need(self.cfg), "ai_since": w.get("ai_since"), "blind": w.get("blind"), "disk_low": w.get("disk_low"), "backup": janitor.backup_trouble(self.cfg), "stopped": posting.stopped(self.cfg),
                 "unclear": self._unclear(accts), "ask_phone": not (Path(self.cfg.data_dir) / "phone.json").exists(), "phone_failed": ((ph := notify.phone_state(self.cfg))["on"] and ph["failed"] or {}).get("why"), "gone": len(growth.gone(self.store, now - 7 * 86400)), "news": _levels.news(self.store, now),
@@ -1934,9 +1935,16 @@ function card(c){
  ${postChips(c)}
  ${more?`<div class="more-info">${more}</div>`:""}
  <div class="row">${btns.join("")}</div></div></article>`}
+// after an update the open page is the old one: it loads itself again once, but never while something is typed, watched or set here
+const pageId="@@PAGE@@";let again="";try{again=sessionStorage.getItem("again")||""}catch(e){}
+function renew(id){const b=document.body,a=document.activeElement;
+ if(id===pageId||id===again||b.classList.contains("cp")||a&&a.matches("input,textarea,select")||$(".card.dirty")||[...document.querySelectorAll("video")].some(v=>!v.paused))return false;
+ try{sessionStorage.setItem("again",id)}catch(e){return false}
+ location.reload();return true}
 async function load(force){
  if(busy)return;
  const tab=cur,r=await fetch(tab==="saved"?"/api/saved":"/api/clips?status="+tab);if(!r.ok)return gone();const d=await r.json();
+ if(renew(d.page||""))return;
  if(tab!==cur)return load(force);      // another tab was opened meanwhile
  if(tab==="pending"){plans=d.plan||{};planning=!!d.planning;whens()}
  head(d);svInfo={storage:d.storage,total_bytes:d.total_bytes};
@@ -2146,3 +2154,5 @@ PAGE = (PAGE.replace("@@ICON@@", ICON, 1).replace("@@MARK@@", MARK, 1).replace("
         .replace('<main id="list"></main>', '<main id="list"></main>' + _panel.HTML, 1)
         .replace("</script></body></html>", "</script><script>" + _panel.JS + "</script><script>" + _viewers.JS + "</script><script>" + _setups.JS + "</script><script>" + _growth.JS + "</script></body></html>", 1)
         .replace("<!--viewers-nav-->", _viewers.NAV + _growth.NAV, 1).replace("<!--viewers-->", _viewers.HTML.replace("<!--setup-->", _setups.HTML, 1) + _growth.HTML, 1))
+PAGE_ID = f"{zlib.crc32(PAGE.encode()):08x}"          # another one after an update: an open page sees it and loads itself again
+PAGE = PAGE.replace("@@PAGE@@", PAGE_ID, 1)
